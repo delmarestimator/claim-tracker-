@@ -231,7 +231,7 @@ const im=u=>u&&String(u).startsWith('fs:')?`src="${BL[u.slice(3)]||PX}" data-fs=
 function getBlob(id){if(BL[id])return Promise.resolve(BL[id]);if(BP[id])return BP[id];
   return BP[id]=FB.F.getDoc(FB.F.doc(FB.fs,'users/'+UID+'/claimJobs/'+JOB+'/blobs/'+id)).then(async s=>{if(!s.exists())return'';const b=await (await fetch(s.data().data)).blob();return BL[id]=URL.createObjectURL(b)}).catch(()=>'').finally(()=>{delete BP[id]})}
 function hydrate(){document.querySelectorAll('img[data-fs]').forEach(x=>{const id=x.dataset.fs;if(BL[id]){if(x.getAttribute('src')!==BL[id])x.src=BL[id];return}getBlob(id).then(u=>{if(u)document.querySelectorAll(`img[data-fs="${id}"]`).forEach(y=>y.src=u)})})}
-const S={items:[],time:[],mats:[],photos:[],notes:[],receipts:[],set:{}};let rid={};
+const S={items:[],time:[],mats:[],photos:[],notes:[],receipts:[],tools:[],set:{}};let rid={};
 const open=new Set(),up={};let db=null,assets=null,pend=false,sh=null,pid={},JD={},JOB=null,JOBS=[],FB=null,UID=null,subs=[],jobsUnsub=null;
 
 function toast(t){const e=$('#toast');e.textContent=t;clearTimeout(toast.t);toast.t=setTimeout(()=>e.textContent='',3500)}
@@ -241,15 +241,19 @@ const isNum=id=>/^\d+$/.test(id);
 const lbl=it=>isNum(it.id)?'#'+it.id:it.id;
 const mk=()=>+S.set.markup||0;
 
+const rentBasis=d=>{d=Math.round(+d||0);const mo=Math.floor(d/28),rr=d-28*mo,w=Math.floor(rr/7),dd=rr%7;return [mo?mo+' × 4-wk':'',w?w+' wk':'',dd?dd+' day':''].filter(Boolean).join(' + ')+' rate'};
+const rentFor=(P,d)=>{P=+P||0;d=Math.max(0,Math.round(+d||0));if(!P||!d)return 0;const D=P*.05,W=P*.15,M=P*.40,mo=Math.floor(d/28),rr=d-28*mo,w=Math.floor(rr/7),dd=rr%7;
+  let c=mo*M+w*W+Math.min(dd*D,W);c=Math.min(c,(mo+(rr>0?1:0))*M);return Math.round(Math.min(c,P)*100)/100};
+const chargeOf=x=>x.charge!=null&&x.charge!==''?+x.charge:rentFor(x.newPrice,x.days);
 function calc(it){
-  const t=S.time.filter(x=>x.line===it.id),ma=S.mats.filter(x=>x.line===it.id),refd=new Set([...S.time,...S.mats].filter(x=>x.line===it.id).map(x=>x.photoId).filter(Boolean)),ph=S.photos.filter(x=>x.line===it.id||refd.has(x.id));
+  const t=S.time.filter(x=>x.line===it.id),ma=S.mats.filter(x=>x.line===it.id),tl=S.tools.filter(x=>x.line===it.id),rent=tl.reduce((a,x)=>a+chargeOf(x),0),refd=new Set([...S.time,...S.mats,...S.tools].filter(x=>x.line===it.id).map(x=>x.photoId).filter(Boolean)),ph=S.photos.filter(x=>x.line===it.id||refd.has(x.id));
   const hrs=t.reduce((a,x)=>a+(+x.hours||0),0),lab=t.reduce((a,x)=>a+(+x.hours||0)*(+x.rate||0),0);
   const mat=ma.reduce((a,x)=>a+(+x.cost||0),0),like=ma.reduce((a,x)=>a+(x.like==null?(+x.cost||0):+x.like),0);
-  const k=1+mk()/100,total=lab+mat*k,claim=it.type==='Owner remodel'?0:lab+like*k,started=t.length+ma.length>0;
-  return{t,ma,ph,hrs,lab,matk:mat*k,total,claim,started,diff:started?claim-(+it.rcv||0):null,owner:total-claim};
+  const k=1+mk()/100,total=lab+mat*k+rent,claim=it.type==='Owner remodel'?0:lab+like*k+rent,started=t.length+ma.length+tl.length>0;
+  return{t,ma,ph,tl,rent,hrs,lab,matk:mat*k,total,claim,started,diff:started?claim-(+it.rcv||0):null,owner:total-claim};
 }
 function totals(){let f=0,fs=0,c=0,s=0,o=0;for(const it of S.items){const k=calc(it);f+=+it.rcv||0;if(k.started&&it.type!=='Owner remodel'){fs+=+it.rcv||0;c+=k.claim;s+=k.diff}o+=k.owner}return{f,fs,c,s,o}}
-function groups(){const g=new Map();for(const it of [...S.items].sort((a,b)=>(a.n||0)-(b.n||0))){if(!g.has(it.room))g.set(it.room,[]);g.get(it.room).push(it)}if(g.has('General')){const gen=g.get('General');g.delete('General');return new Map([['General',gen],...g])}return g}
+function groups(){const g=new Map();for(const it of [...S.items].sort((a,b)=>(a.n||0)-(b.n||0))){if(!g.has(it.room))g.set(it.room,[]);g.get(it.room).push(it)}const top=[];for(const n of['General','Equipment & tool rental'])if(g.has(n)){top.push([n,g.get(n)]);g.delete(n)}return new Map([...top,...g])}
 
 const rcOf=id=>S.receipts.find(x=>x.id===id),phOf=id=>S.photos.find(x=>x.id===id);
 const rcLink=x=>{const c=x.receiptId&&rcOf(x.receiptId);return c?` <button type="button" class="lk" data-view="${esc(c.url)}" data-pdf="${c.ctype==='application/pdf'?1:''}">Receipt ${rid[c.id]}</button>`:''};
@@ -259,7 +263,7 @@ const rcOpts=v=>'<option value="">No receipt</option>'+[...S.receipts].sort((a,b
 const phOpts=v=>'<option value="">No photo</option>'+[...S.photos].sort((a,b)=>(a.ts||0)-(b.ts||0)).map(p=>{const it=S.items.find(i=>i.id===p.line);return `<option value="${esc(p.id)}"${p.id===v?' selected':''}>${esc([pid[p.id],p.stage,it?lbl(it)+' '+it.desc.slice(0,30):''].filter(Boolean).join(' · '))}</option>`}).join('');
 const lineOpts=v=>'<option value="">Not on a line yet</option>'+[...S.items].sort((a,b)=>(a.n||0)-(b.n||0)).map(it=>`<option value="${esc(it.id)}"${it.id===v?' selected':''}>${esc(lbl(it)+' '+it.room+': '+it.desc.slice(0,38))}</option>`).join('');
 function filesHTML(){
-  const rc=[...S.receipts].sort((a,b)=>(b.ts||0)-(a.ts||0)).map(c=>{const used=[...new Set(S.mats.filter(x=>x.receiptId===c.id).map(x=>{const it=S.items.find(i=>i.id===x.line);return it?lbl(it):''}).filter(Boolean))];const pdf=c.ctype==='application/pdf';
+  const rc=[...S.receipts].sort((a,b)=>(b.ts||0)-(a.ts||0)).map(c=>{const used=[...new Set([...S.mats,...S.tools].filter(x=>x.receiptId===c.id).map(x=>{const it=S.items.find(i=>i.id===x.line);return it?lbl(it):''}).filter(Boolean))];const pdf=c.ctype==='application/pdf';
     return `<div class="rc"><button type="button" class="th" data-view="${esc(c.url)}" data-pdf="${pdf?1:''}" aria-label="View receipt">${pdf?'PDF':`<img ${im(c.url)} alt="" loading="lazy">`}</button><div><div class="rid">${rid[c.id]}</div><div class="rf"><label>Date<input type="date" data-rf="${esc(c.id)}" data-k="date" value="${esc(c.date||'')}"></label><label>Vendor<input data-rf="${esc(c.id)}" data-k="vendor" value="${esc(c.vendor||'')}"></label><label>Total ($)<input inputmode="decimal" data-rf="${esc(c.id)}" data-k="total" value="${esc(c.total??'')}"></label></div><small class="mute">${used.length?'Used on '+used.map(esc).join(', '):'Not linked to a material yet'}</small></div><button type="button" class="del" data-del="receipts/${esc(c.id)}" aria-label="Delete receipt">✕</button></div>`}).join('');
   const ph=[...S.photos].sort((a,b)=>(b.ts||0)-(a.ts||0)).map(p=>`<figure><button type="button" class="thb" data-view="${esc(p.url)}" aria-label="View photo"><img ${im(p.url)} alt="" loading="lazy"></button><figcaption><b>${pid[p.id]}</b><select data-pf="${esc(p.id)}" aria-label="Stage">${STAGES.map(s=>`<option${s===p.stage?' selected':''}>${s}</option>`).join('')}</select><button type="button" class="del" data-del="photos/${esc(p.id)}" aria-label="Delete photo">✕</button></figcaption><label class="pl"><select data-pl="${esc(p.id)}" aria-label="Line">${lineOpts(p.line)}</select></label></figure>`).join('');
   $('#rcList').innerHTML=rc||'<p class="mute">No receipts yet.</p>';$('#phList').innerHTML=ph||'<p class="mute">No photos yet.</p>';
@@ -275,9 +279,10 @@ function itemHTML(it,k){
 <div class="body">
 <div class="ctl"><label>Type<select data-f="type">${TYPES.map(t=>`<option${t===it.type?' selected':''}>${t}</option>`).join('')}</select></label>
 <label>Actual qty${it.unit?' ('+esc(it.unit)+')':''}<input inputmode="decimal" data-f="qty" value="${esc(it.qty??'')}"></label></div>
-<div class="btns"><button type="button" data-act="time">+ Time</button><button type="button" data-act="mat">+ Material</button>${assets?'<label class="b">+ Photo<input type="file" accept="image/*" multiple data-photo="1"></label>':''}</div>
+<div class="btns">${it.id==='E1'?'<button type="button" data-act="tool">+ Equipment or tool</button>':''}<button type="button" data-act="time"${it.id==='E1'?' hidden':''}>+ Time</button><button type="button" data-act="mat">+ Material</button>${assets?'<label class="b">+ Photo<input type="file" accept="image/*" multiple data-photo="1"></label>':''}</div>
 ${up[it.id]?`<p class="mute">${esc(up[it.id])}</p>`:''}
 ${k.t.length?`<h4>Time</h4><ul class="ent">${k.t.map(x=>`<li><span>${fd(x.date)} · ${q(x.hours)} hr × ${m(x.rate)}${x.worker?' · '+esc(x.worker):''}${x.work?'<br><small>'+esc(x.work)+'</small>':''}${phLink(x)}</span><span class="num">${m((+x.hours||0)*(+x.rate||0))}</span><button type="button" class="del ed" data-ed="time/${esc(x.id)}" aria-label="Edit">✎</button><button type="button" class="del" data-del="time/${esc(x.id)}" aria-label="Delete">✕</button></li>`).join('')}</ul>`:''}
+${k.tl.length?`<h4>Equipment</h4><ul class="ent">${k.tl.map(x=>`<li><span>${esc(x.name)}${x.date?' · from '+fd(x.date):''}<br><small>New ${m(x.newPrice)} · ${q(x.days)} day${+x.days===1?'':'s'}${x.charge!=null&&x.charge!==''?' · your price':' · '+rentBasis(x.days)}</small>${rcLink(x)}${phLink(x)}</span><span class="num">${m(chargeOf(x))}</span><button type="button" class="del ed" data-ed="tools/${esc(x.id)}" aria-label="Edit">✎</button><button type="button" class="del" data-del="tools/${esc(x.id)}" aria-label="Delete">✕</button></li>`).join('')}</ul>`:''}
 ${k.ma.length?`<h4>Materials</h4><ul class="ent">${k.ma.map(x=>`<li><span>${fd(x.date)} · ${x.qty!=null?q(x.qty)+' '+esc(x.unit||'EA')+' ':''}${esc(x.item)}${x.qty!=null?' @ '+m(x.price):''}${x.vendor?' · '+esc(x.vendor):''}${x.like!=null?`<br><small>Upgrade from ${esc(x.likeName||'original spec')}: claimed ${m(x.like)}, deduction ${m(x.like-x.cost)}</small>`:''}${rcLink(x)}${phLink(x)}</span><span class="num">${m(x.cost)}</span><button type="button" class="del ed" data-ed="mats/${esc(x.id)}" aria-label="Edit">✎</button><button type="button" class="del" data-del="mats/${esc(x.id)}" aria-label="Delete">✕</button></li>`).join('')}</ul>`:''}
 ${k.ph.length?`<h4>Photos</h4><div class="ph">${k.ph.map(p=>`<figure><button type="button" class="thb" data-view="${esc(p.url)}" aria-label="View photo"><img ${im(p.url)} alt="" loading="lazy"></button><figcaption><b>${pid[p.id]||''}</b><select data-pf="${esc(p.id)}" aria-label="Stage">${STAGES.map(s=>`<option${s===p.stage?' selected':''}>${s}</option>`).join('')}</select><button type="button" class="del" data-del="photos/${esc(p.id)}" aria-label="Delete photo">✕</button></figcaption></figure>`).join('')}</div>`:''}
 <label class="full">Notes / justification for the adjuster<textarea data-f="notes" rows="2">${esc(it.notes)}</textarea></label>${isNum(it.id)?'':'<button type="button" class="lnk" data-act="line">Edit line name</button>'}
@@ -293,6 +298,7 @@ function repHTML(src){
       const det=[];
       if(it.qty!=null&&it.qty!=='')det.push(`Quantity: Farmers ${q(it.insQty)} ${esc(it.unit)}, actual ${q(it.qty)} ${esc(it.unit)}`);
       if(k.t.length)det.push('Labor, '+q(k.hrs)+' hr<ul>'+k.t.map(x=>`<li>${fd(x.date)}: ${q(x.hours)} hr × ${m(x.rate)}${x.work?', '+esc(x.work):''}${x.photoId&&pid[x.photoId]?', photo '+pid[x.photoId]:''}</li>`).join('')+'</ul>');
+      if(k.tl.length)det.push('Equipment and tool rental<ul>'+k.tl.map(x=>`<li>${esc(x.name)}: price new ${m(x.newPrice)}, ${q(x.days)} day${+x.days===1?'':'s'}${x.date?' from '+fd(x.date):''}, ${x.charge!=null&&x.charge!==''?'charge':rentBasis(x.days)} ${m(chargeOf(x))}${x.receiptId&&rid[x.receiptId]?', receipt '+rid[x.receiptId]:''}${x.photoId&&pid[x.photoId]?', photo '+pid[x.photoId]:''}</li>`).join('')+'</ul><small>Rental rates: 5% of the price new per day, 15% per week, 40% per 4 weeks, never more than the price new. The tool stays with the contractor; only its use on this job is charged.</small>');
       if(k.ma.length){const kk=1+mk()/100;let ded=0;det.push('Materials'+(mk()?` (plus ${q(mk())}% O&amp;P)`:'')+'<ul>'+k.ma.map(x=>{const qn=x.qty!=null?q(x.qty)+' '+esc(x.unit||'EA')+' ':'';let u='';
         if(x.like!=null){const dd=(+x.cost||0)-(+x.like||0);ded+=dd;const mkc=mk()>0,ic=+x.cost||0,lc=+x.like||0,row=(lab,c,cls='')=>`<div class="g4 ${cls}"><span>${lab}</span><span class="r">${m(c)}</span>${mkc?`<span class="r">${m(c*(kk-1))}</span><span class="r">${m(c*kk)}</span>`:''}</div>`;
           u=`<div class="upg"><div class="g4 hd"><span></span><span class="r">Cost</span>${mkc?`<span class="r">+${q(mk())}% O&amp;P</span><span class="r">Subtotal</span>`:''}</div>${row(`Installed (upgrade): ${qn}${esc(x.item)}${x.qty!=null?' @ '+m(x.price):''}`,ic)}${row(`Original spec: ${qn}${esc(x.likeName||'like-kind material')}${x.likeEach!=null&&x.qty!=null?' @ '+m(x.likeEach):''}`,lc)}<div class="g2 dd"><span>Upgrade deduction, paid by owner</span><span class="r">${m(-(ic-lc)*kk)}</span></div><div class="g2 cl"><span>Claimed for this material</span><span class="r">${m(lc*kk)}</span></div></div>`}
@@ -312,8 +318,8 @@ function repHTML(src){
 <div class="meta">${JD.insured?'Insured: '+esc(JD.insured):''}${JD.address?' · '+esc(JD.address):''}<br>${[JD.carrier&&JD.claim?esc(JD.carrier)+' claim '+esc(JD.claim):'',JD.policy?'Policy '+esc(JD.policy):'',JD.lossDate?'Loss date '+esc(JD.lossDate):''].filter(Boolean).join(' · ')}<br>${fd(td())}</div>
 <table class="sum"><tr><td>Farmers estimate for the lines below (RCV incl. O&amp;P)</td><td>${m(T.fs)}</td></tr><tr><td>Actual cost of those lines, like-kind materials</td><td>${m(T.c)}</td></tr><tr class="big"><td>Supplement requested</td><td>${m(T.s)}</td></tr></table>
 <p class="note">Actual costs are time and materials recorded on site${rate?`, labor at ${m(rate)}/hr`:''}${mk()?`, materials at cost plus ${q(mk())}%`:', materials at cost'}. Where the owner chose an upgraded material, only the like-kind cost is claimed and the owner pays the difference. Photos are numbered and tied to each line. Lines from the Farmers estimate that are not listed here are accepted as written.</p>
-${body||'<p class="empty">No work logged yet. Lines appear here as time and materials are entered.</p>'}${ownH}${(()=>{const ids=new Set(S.mats.filter(x=>{const it=S.items.find(i=>i.id===x.line);return x.receiptId&&it&&it.type!=='Owner remodel'}).map(x=>x.receiptId));const rs=[...S.receipts].filter(c=>ids.has(c.id)).sort((a,b)=>(a.ts||0)-(b.ts||0));if(!rs.length)return'';
-  return `<section class="pb"><h2>Receipts</h2>${rs.map(c=>{const sr=(c.url||''),pdf=c.ctype==='application/pdf';const used=[...new Set(S.mats.filter(x=>x.receiptId===c.id).map(x=>{const it=S.items.find(i=>i.id===x.line);return it?lbl(it):''}).filter(Boolean))];
+${body||'<p class="empty">No work logged yet. Lines appear here as time and materials are entered.</p>'}${ownH}${(()=>{const ids=new Set([...S.mats,...S.tools].filter(x=>{const it=S.items.find(i=>i.id===x.line);return x.receiptId&&it&&it.type!=='Owner remodel'}).map(x=>x.receiptId));const rs=[...S.receipts].filter(c=>ids.has(c.id)).sort((a,b)=>(a.ts||0)-(b.ts||0));if(!rs.length)return'';
+  return `<section class="pb"><h2>Receipts</h2>${rs.map(c=>{const sr=(c.url||''),pdf=c.ctype==='application/pdf';const used=[...new Set([...S.mats,...S.tools].filter(x=>x.receiptId===c.id).map(x=>{const it=S.items.find(i=>i.id===x.line);return it?lbl(it):''}).filter(Boolean))];
     return `<figure class="rcp"><figcaption><b>${esc(rcName(c))}</b>${used.length?' · for '+used.map(esc).join(', '):''}</figcaption>${pdf?`<p class="empty">PDF receipt: print it separately${sr?` (<button type="button" class="lk" data-view="${esc(sr)}" data-pdf="1">open ${rid[c.id]}</button>)`:''}.</p>`:(sr?`<img ${im(sr)} alt="">`:'')}</figure>`}).join('')}</section>`})()}${apx.length?`<section class="pb"><h2>Photos</h2><div class="pg">${apx.sort((a,b)=>(a[0].ts||0)-(b[0].ts||0)).map(([p,it])=>{const sr=(p.url||'');return `<figure>${sr?`<img ${im(sr)} alt="">`:''}<figcaption><b>${pid[p.id]||''}</b> · ${esc(p.stage)} · ${esc(lbl(it)+' '+it.room+': '+it.desc)}${p.date?' · '+fd(p.date):''}</figcaption></figure>`}).join('')}</div></section>`:''}`;
 }
 
@@ -322,8 +328,8 @@ function draw(){
   rid={};[...S.receipts].sort((x,y)=>(x.ts||0)-(y.ts||0)).forEach((c,i)=>rid[c.id]='R'+String(i+1).padStart(3,'0'));pid={};[...S.photos].sort((x,y)=>(x.ts||0)-(y.ts||0)).forEach((p,i)=>pid[p.id]='P'+String(i+1).padStart(3,'0'));
   const T=totals();$('#kF').textContent=m(T.f);$('#kC').textContent=m(T.c);$('#kS').textContent=(T.s>0.004?'+':'')+m(T.s);$('#kO').textContent=m(T.o);
   const g=groups();let h='';
-  for(const[room,list]of g){let f=0,la=0,mt=0,tt=0;const rows=list.map(it=>{const k=calc(it);f+=+it.rcv||0;la+=k.lab;mt+=k.matk;tt+=k.total;return itemHTML(it,k)}).join('');
-    const gen=room==='General';h+=`<section class="room"><div class="rh"><div><h2>${esc(room)}</h2>${gen?'<div class="rsub">Material gathering, supply runs and job-wide notes</div>':''}</div><div class="rs num">Labor ${m(la)} · Materials ${m(mt)}<br><b>Total ${m(tt)}</b><br>Farmers ${m(f)}</div></div>${gen?notesHTML():''}${rows}${gen?'<button type="button" class="add gadd" id="addGen">+ Add a General line</button>':''}</section>`}
+  for(const[room,list]of g){let f=0,la=0,mt=0,tt=0,eq=0;const rows=list.map(it=>{const k=calc(it);f+=+it.rcv||0;la+=k.lab;mt+=k.matk;eq+=k.rent;tt+=k.total;return itemHTML(it,k)}).join('');
+    const gen=room==='General';h+=`<section class="room"><div class="rh"><div><h2>${esc(room)}</h2>${gen?'<div class="rsub">Material gathering, supply runs and job-wide notes</div>':''}</div><div class="rs num">Labor ${m(la)} · Materials ${m(mt)}${eq?' · Equipment '+m(eq):''}<br><b>Total ${m(tt)}</b><br>Farmers ${m(f)}</div></div>${gen?notesHTML():''}${rows}${gen?'<button type="button" class="add gadd" id="addGen">+ Add a General line</button>'+(g.has('Equipment & tool rental')?'':'<button type="button" class="add gadd" id="addTool">+ Add equipment or tool rental</button>'):''}</section>`}
   $('#rooms').innerHTML=h;
   $('#roomList').innerHTML=[...g.keys()].map(r=>`<option value="${esc(r)}">`).join('');
   if(!$('#vFil').hidden)filesHTML();
@@ -334,8 +340,8 @@ document.addEventListener('focusout',()=>setTimeout(()=>{if(pend){pend=false;dra
 
 const R=$('#rooms');
 R.addEventListener('toggle',e=>{const d=e.target;if(d.classList&&d.classList.contains('it')){d.open?open.add(d.dataset.id):open.delete(d.dataset.id)}},true);
-R.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;if(b.id==='addGen'){if(!db)return toast('Sign in to save');openSheet('gen');return}const it=b.closest('.it');if(!it)return;
-  if(b.dataset.ed){if(!db)return toast('Sign in to save');const[c,eid]=b.dataset.ed.split('/');openSheet({time:'time',mats:'mat',notes:'note'}[c],it.dataset.id||null,eid);return}
+R.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;if(b.id==='addGen'){if(!db)return toast('Sign in to save');openSheet('gen');return}if(b.id==='addTool'){if(!db)return toast('Sign in to save');openSheet('tool','E1');return}const it=b.closest('.it');if(!it)return;
+  if(b.dataset.ed){if(!db)return toast('Sign in to save');const[c,eid]=b.dataset.ed.split('/');openSheet({time:'time',mats:'mat',notes:'note',tools:'tool'}[c],it.dataset.id||null,eid);return}
   if(b.dataset.act){if(!db)return toast('Sign in to save');openSheet(b.dataset.act,it.dataset.id||null);return}
   if(b.dataset.del){if(!b.classList.contains('arm')){b.classList.add('arm');b.textContent='Delete?';setTimeout(()=>{b.classList.remove('arm');b.textContent='✕'},3000);return}
     const path=b.dataset.del;if(path.startsWith('photos/')){const p=S.photos.find(x=>'photos/'+x.id===path);if(await safe(()=>db.doc(path).delete())&&p&&assets){try{await assets.delete(p.asset)}catch(_){}}}else await safe(()=>db.doc(path).delete())}
@@ -359,18 +365,25 @@ const fld=(l,n,v='',o={})=>`<label>${l}${o.hint?` <span class="hint">${o.hint}</
 const sel=(l,n,opts,v)=>`<label>${l}<select name="${n}">${opts.map(o=>`<option${o===v?' selected':''}>${o}</option>`).join('')}</select></label>`;
 function openSheet(kind,id,eid){
   sh={kind,id,eid};const it=S.items.find(x=>x.id===id);let h='';const nm=it?' · '+lbl(it)+' '+it.desc:'';
-  const E=eid?(kind==='time'?S.time:kind==='mat'?S.mats:S.notes).find(x=>x.id===eid)||{}:{};const ed=!!eid;
+  const E=eid?(kind==='time'?S.time:kind==='mat'?S.mats:kind==='tool'?S.tools:S.notes).find(x=>x.id===eid)||{}:{};const ed=!!eid;
   if(kind==='time'){$('#shT').textContent=(ed?'Edit time':'Log time')+nm;
     h=fld('Date','date',E.date||td(),{type:'date'})+fld('Hours','hours',E.hours??'',{im:'decimal',req:1})+fld('Rate ($/hr)','rate',ed?E.rate:(S.set.rate??''),{im:'decimal',hint:S.set.rate?'':'Set a default under Rates'})+fld('Worker','worker',ed?E.worker:(S.set.worker||''))+`<label>Linked photo<select name="photoId">${phOpts(E.photoId)}</select></label>`+`<label>Work performed <span class="hint">adjuster wording helps: "Remove sheet vinyl, scrape adhesive"</span><textarea name="work" rows="2">${esc(E.work)}</textarea></label>`}
   else if(kind==='mat'){$('#shT').textContent=(ed?'Edit material':'Log material')+nm;
     h=fld('Date','date',E.date||td(),{type:'date'})+fld('Item','item',E.item||'',{req:1})+fld('Vendor','vendor',E.vendor||'')+`<div class="ctl" style="margin:0">${fld('Quantity','qty',E.qty??1,{im:'decimal',req:1})}${sel('Unit','munit',['EA','Sheet','Box','Bag','Gal','LF','SF','Roll','Tube'],E.unit||'EA')}</div>`+fld('Price each ($)','price',E.price??E.cost??'',{im:'decimal',req:1})+fld('Original spec material','likeName',E.likeName||'',{hint:'Only for an upgrade: what Farmers specified, e.g. 3/4" particle board'})+fld('Original spec price each ($)','likeEach',E.likeEach??E.like??'',{im:'decimal',hint:'What the original spec costs each. Leave blank if this isn\'t an upgrade.'})+`<label>Receipt<select name="receiptId" id="shRc">${rcOpts(E.receiptId)}</select></label>${assets?'<label class="b">Upload a new receipt<input type="file" accept="image/*,application/pdf" id="shUpR"></label>':''}<label>Linked photo<select name="photoId">${phOpts(E.photoId)}</select></label>`}
   else if(kind==='note'){$('#shT').textContent=ed?'Edit job note':'Add a job note';h=fld('Date','date',E.date||td(),{type:'date'})+`<label>Note<textarea name="text" rows="4" required>${esc(E.text)}</textarea></label>`}
+  else if(kind==='tool'){$('#shT').textContent=ed?'Edit equipment':'Add equipment or tool rental';
+    h=fld('Tool or equipment','name',E.name||'',{req:1,hint:'e.g. "Collated screw gun", "Dehumidifier"'})+fld('Price new ($)','newPrice',E.newPrice??'',{im:'decimal',req:1})+`<div class="ctl" style="margin:0">${fld('Days on this job','days',E.days??1,{im:'numeric',req:1})}${fld('First day','date',E.date||td(),{type:'date'})}</div>`
+      +`<p class="hint" id="rentHint" style="margin:0"></p>`+fld('Your price ($)','charge',E.charge??'',{im:'decimal',hint:'Leave blank to use the suggested rental charge.'})
+      +`<label>Receipt<select name="receiptId" id="shRc">${rcOpts(E.receiptId)}</select></label><label>Linked photo<select name="photoId">${phOpts(E.photoId)}</select></label>`}
   else if(kind==='line'){$('#shT').textContent='Edit line '+(it?lbl(it):'');h=fld('Description','desc',it?it.desc:'',{req:1})+sel('Unit','unit',['EA','HR','SF','LF','SY','CF','DA'],it?it.unit:'EA')}
   else if(kind==='gen'){$('#shT').textContent='Add a General line';h=fld('Description','desc','',{req:1,hint:'e.g. "Dump fees", "Rental - floor scraper", "Supply run - Home Depot"'})+sel('Unit','unit',['EA','HR','SF','LF','DA'],'EA')+sel('Type','type',TYPES,'Missed item')}
   else{$('#shT').textContent='Add a missed item';
     h=fld('Room','room','',{list:'roomList',req:1})+fld('Description','desc','',{req:1,hint:'in adjuster wording, e.g. "Subfloor - R&R plywood"'})+sel('Unit','unit',['SF','LF','EA','HR','SY','CF'],'SF')+sel('Type','type',TYPES,'Missed item')}
-  $('#shB').innerHTML=h;$('#scrim').hidden=false;
+  $('#shB').innerHTML=h;$('#scrim').hidden=false;if(kind==='tool')rentHint();
 }
+function rentHint(){const e=$('#rentHint');if(!e)return;const P=num($('[name=newPrice]').value),d=num($('[name=days]').value);
+  e.textContent=P&&d?`Suggested rental: ${m(rentFor(P,d))} (${rentBasis(d)}: 5% of new price a day, 15% a week, 40% per 4 weeks, never more than the price new).`:'Enter the price new and days used to see the suggested rental.'}
+$('#shB').addEventListener('input',e=>{if(e.target.name==='newPrice'||e.target.name==='days')rentHint()});
 const close=()=>{$('#scrim').hidden=true;sh=null};
 $('#shX').addEventListener('click',close);
 $('#scrim').addEventListener('click',e=>{if(e.target.id==='scrim')close()});
@@ -383,6 +396,10 @@ $('#sheet').addEventListener('submit',async e=>{e.preventDefault();if(!db||!sh)r
     const rd=v=>Math.round(v*100)/100;
     const d={date:F.date||td(),item:F.item||'',vendor:F.vendor||'',qty:qt,unit:F.munit||'EA',price:pr,cost:rd(qt*pr),likeEach:le,like:le==null?null:rd(qt*le),likeName:le==null?'':(F.likeName||'').trim(),receiptId:F.receiptId||'',photoId:F.photoId||''};
     ok=await safe(()=>sh.eid?db.doc('mats/'+sh.eid).update(d):db.collection('mats').add({...d,line:sh.id,ts:Date.now()}))}
+  else if(sh.kind==='tool'){const P=num(F.newPrice),d=num(F.days);if(!(P>0))return toast('Enter the price new');if(!(d>0))return toast('Enter the days used');
+    if(!S.items.some(x=>x.id==='E1'))await safe(()=>db.doc('items/E1').set({n:0.95,room:'Equipment & tool rental',desc:'Equipment and specialty tool rental',unit:'DA',insQty:null,rcv:0,type:'Missed item',qty:null,notes:''}));
+    const d2={name:(F.name||'').trim(),newPrice:P,days:Math.round(d),date:F.date||td(),charge:num(F.charge),receiptId:F.receiptId||'',photoId:F.photoId||''};
+    ok=await safe(()=>sh.eid?db.doc('tools/'+sh.eid).update(d2):db.collection('tools').add({...d2,line:'E1',ts:Date.now()}));if(ok)open.add('E1')}
   else if(sh.kind==='line'){const d=(F.desc||'').trim();if(!d)return toast('Enter a description');ok=await safe(()=>db.doc('items/'+sh.id).update({desc:d,unit:F.unit}))}
   else if(sh.kind==='gen'){const k=S.items.filter(x=>/^G\d+$/.test(x.id)).reduce((a,x)=>Math.max(a,+x.id.slice(1)),0)+1;const d=(F.desc||'').trim();if(!d)return toast('Enter a description');
     ok=await safe(()=>db.doc('items/G'+k).set({n:Math.min(k*0.1,45),room:'General',desc:d,unit:F.unit,insQty:null,rcv:0,type:F.type,qty:null,notes:''}));if(ok)open.add('G'+k)}
@@ -447,13 +464,13 @@ function mkAssets(){const{F,fs}=FB;return{
 function header(){$('#jobName').textContent=JD.name||'Claim tracker';$('#jobSub').textContent=[JD.carrier&&JD.claim?JD.carrier+' claim '+JD.claim:'',JD.city||''].filter(Boolean).join(' · ');document.title=(JD.name||'Claim')+' · Claim tracker';
   $('#jobSel').innerHTML=JOBS.map(j=>`<option value="${esc(j.id)}"${j.id===JOB?' selected':''}>${esc(j.name||j.id)}</option>`).join('')}
 function openJob(id){subs.forEach(u=>{try{u()}catch(_){}});subs=[];JOB=id;try{localStorage.setItem('claimJob',id)}catch(_){}
-  Object.assign(S,{items:[],time:[],mats:[],photos:[],notes:[],receipts:[],set:{}});open.clear();JD=JOBS.find(j=>j.id===id)||{};header();
+  Object.assign(S,{items:[],time:[],mats:[],photos:[],notes:[],receipts:[],tools:[],set:{}});open.clear();JD=JOBS.find(j=>j.id===id)||{};header();
   db=mkDb();assets=mkAssets();status('Loading the job…');
   const tm=setTimeout(()=>status('Still reaching the saved job… check your connection.'),10000);
-  const done=new Set();const mark=k=>{done.add(k);if(done.size>=7){clearTimeout(tm);status(S.items.length?'':'No line items found for this job.')}};
+  const done=new Set();const mark=k=>{done.add(k);if(done.size>=8){clearTimeout(tm);status(S.items.length?'':'No line items found for this job.')}};
   const err=e=>{clearTimeout(tm);status('Couldn\'t load the job ('+(e&&e.code||'error')+'). Reload to try again.')};
   const list=(c,k)=>subs.push(db.collection(c).onSnapshot(s=>{S[k]=s.docs.map(d=>({...d.data(),id:d.id}));mark(k);draw()},err));
-  list('items','items');list('time','time');list('mats','mats');list('photos','photos');list('notes','notes');list('receipts','receipts');
+  list('items','items');list('time','time');list('mats','mats');list('photos','photos');list('notes','notes');list('receipts','receipts');list('tools','tools');
   subs.push(db.doc('settings/main').onSnapshot(s=>{S.set=s.exists?{...s.data()}:{};mark('set');draw()},err));
   draw()}
 function startJobs(){const{F,fs}=FB;if(jobsUnsub)jobsUnsub();
