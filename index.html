@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Claim tracker</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Claims">
+<meta name="theme-color" content="#00463c">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a work tool, calm and legible on a phone in a crawlspace
+   IDEA: a contractor's carbon-copy work order, kept room by room
+   PICTURE: the room ledger itself, big room headings, running totals pinned on top
+   COLOUR/TYPE: deep green #00463c, white sheets, lime-white, coral for over-estimate; Inter Tight + Inter
+   LAYOUT: sticky totals strip, rooms stacked, tap a line to log; report as its own paper view */
+:root{color-scheme:light dark;--bg:light-dark(#f2f5f3,#0d1412);--card:light-dark(#fff,#16201d);--soft:light-dark(#eaefec,#22302b);--ink:light-dark(#14201c,#e8efe9);--mute:light-dark(#5b6b65,#97a9a1);--line:light-dark(#dbe3df,#283631);--brand:#00463c;--acc:light-dark(#00463c,#8fd9b2);--lime:#e6f5c8;--coral:light-dark(#d4452f,#ff8a73);--ok:light-dark(#1d7a4f,#5fcf96)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,h4{font-family:"Inter Tight",Inter,sans-serif;line-height:1.1;margin:0}
+button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible,.b:focus-within{outline:3px solid var(--coral);outline-offset:2px}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}.mute{color:var(--mute)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head><body>
+
+<style>
+.top{background:var(--brand);color:#fff;padding:calc(14px + env(safe-area-inset-top)) max(4vw,16px) 0}
+.top .row{display:flex;align-items:center;gap:12px;justify-content:space-between;max-width:900px;margin:0 auto}
+.top h1{font-size:clamp(22px,5vw,30px)}
+.top .sub{color:var(--lime);font-size:14px}
+.tabs{display:flex;gap:4px;margin:14px auto 0;max-width:900px}
+.tabs{overflow-x:auto;scrollbar-width:none}.tabs a{flex:none;white-space:nowrap;color:#fff;text-decoration:none;padding:10px 16px;border-radius:10px 10px 0 0;font-weight:600;opacity:.75;min-height:44px}
+.tabs a.on{background:var(--bg);color:var(--ink);opacity:1}
+.tot{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line)}
+.tot .g{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));max-width:900px;margin:0 auto}
+.tot .g div{padding:9px 12px;border-left:1px solid var(--line)}.tot .g div:first-child{border-left:0}
+.tot b{display:block;font:700 clamp(17px,4.2vw,22px) "Inter Tight",sans-serif}
+.tot span{font-size:13px;color:var(--mute)}
+.tot .hi b{color:var(--coral)}
+@media(max-width:600px){.tot .g{grid-template-columns:repeat(2,minmax(0,1fr))}.tot .g div:nth-child(3){border-left:0}.tot .g div:nth-child(n+3){border-top:1px solid var(--line)}}
+</style>
+<header class="top">
+  <div class="row"><div><h1 id="jobName">Claim tracker</h1><div class="sub" id="jobSub"></div></div></div>
+  <nav class="tabs"><a href="#log" id="tLog" class="on">Log work</a><a href="#files" id="tFil">Receipts &amp; photos</a><a href="#report" id="tRep">Report</a><a href="#setup" id="tSet">Rates</a></nav>
+</header>
+<div class="tot"><div class="g">
+  <div><b class="num" id="kF">$0.00</b><span>Farmers estimate</span></div>
+  <div><b class="num" id="kC">$0.00</b><span>Your cost so far</span></div>
+  <div class="hi"><b class="num" id="kS">$0.00</b><span>Supplement so far</span></div>
+  <div><b class="num" id="kO">$0.00</b><span>Owner pays</span></div>
+</div></div>
+
+<style>
+.wrap{max-width:900px;margin:0 auto;padding:8px max(4vw,12px) 90px}
+.status{padding:14px;margin-top:14px;border-radius:10px;background:var(--soft)}.status:empty{display:none}
+.room{margin:30px 0}
+.rh{display:flex;justify-content:space-between;align-items:end;gap:12px;border-bottom:3px solid var(--acc);padding-bottom:8px;margin-bottom:10px}
+.rh h2{font-size:clamp(28px,6.5vw,38px)}
+.rs{text-align:right;font-size:13px;color:var(--mute)}.rs b{color:var(--ink);font-size:15px}
+.it{background:var(--card);border:1px solid var(--line);border-radius:12px;margin:8px 0}
+.it[open]{border-color:var(--acc)}
+.it summary{list-style:none;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;padding:12px;cursor:pointer;align-items:start}
+.it summary::-webkit-details-marker{display:none}
+.ln{font:700 13px "Inter Tight",sans-serif;background:var(--soft);padding:3px 7px;border-radius:6px;margin-top:1px}
+.ds b{display:block;font-weight:600;line-height:1.3}.ds small{display:block;color:var(--mute);font-size:13px;margin:3px 0 5px}
+.pill{display:inline-block;font-size:12px;font-weight:600;padding:2px 9px;border-radius:99px}
+.t0{background:var(--soft)}.t1{background:light-dark(#dbe8fb,#1f3350)}.t2{background:light-dark(#fde3c8,#4a3219)}.t3{background:light-dark(#e9dcfb,#3a2a52)}.t4{background:light-dark(#cfeeea,#183f3b)}.t5{background:light-dark(#fbd5cf,#512822)}
+.vs{text-align:right;font-size:14px}.vs b{display:block;font-size:16px}
+.up{color:var(--coral);font-weight:600}.dn{color:var(--ok);font-weight:600}
+.body{padding:0 12px 14px;border-top:1px solid var(--line)}
+.ctl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-top:12px}
+label{display:block;font-size:13px;color:var(--mute);font-weight:500}
+input,select,textarea{display:block;width:100%;margin-top:4px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);min-height:44px}
+textarea{resize:vertical}
+.full{margin-top:12px}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 4px}
+.btns button,.b{flex:1 1 90px;min-height:46px;border:0;border-radius:10px;background:var(--brand);color:#fff;font-weight:600;display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:15px}
+.b input{display:none}
+h4{margin:16px 0 4px;font-size:15px}
+.ent{list-style:none;padding:0;margin:0}
+.ent li{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px;align-items:start}
+.ent small{color:var(--mute)}
+.del{background:none;border:0;color:var(--mute);min-height:36px;min-width:36px;cursor:pointer;font-size:15px}
+.ed{font-size:17px}.lnk{background:none;border:0;color:var(--acc);font-weight:600;min-height:44px;padding:0;cursor:pointer;text-decoration:underline}
+.del.arm{color:var(--coral);font-weight:700}
+.ph{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;margin-top:4px}
+.ph figure{margin:0}.ph img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;background:var(--soft);display:block}
+.ph figcaption{display:flex;gap:4px;align-items:center;margin-top:4px}.ph figcaption b{font-size:13px}
+.ph select{padding:4px 6px;min-height:38px;margin:0}
+.nt{padding:12px 12px 6px}.nh{display:flex;justify-content:space-between;align-items:center;gap:10px}.nh h3{font-size:19px}.nb{min-height:44px;padding:0 18px;border:0;border-radius:10px;background:var(--brand);color:#fff;font-weight:600;cursor:pointer}.nt .ent li>span:first-child{white-space:pre-wrap}.nt p{margin:6px 0 8px}
+.gadd{margin-top:4px;min-height:48px}
+.rsub{font-size:14px;color:var(--mute);margin-top:4px}
+.add{width:100%;min-height:54px;border:2px dashed var(--line);background:none;border-radius:12px;font-weight:600;color:var(--ink);cursor:pointer;margin-top:10px}
+</style>
+<main id="vLog" class="wrap">
+  <div id="status" class="status">Loading…</div>
+  <section class="card" id="noJob" hidden><h2>Import your first job</h2><p class="mute">Choose the job file (.json) for the claim. It's stored in your Firebase account, not on GitHub.</p><label class="b">Choose job file<input type="file" accept=".json,application/json" id="jobImp0"></label></section>
+  <div id="rooms"></div>
+  <button class="add" id="addItem" type="button">+ Add a missed item</button>
+</main>
+
+<style id="repcss">
+.rep{font:15px/1.5 Inter,system-ui,sans-serif;color:#15201c;background:#fff;max-width:900px;margin:0 auto;padding:26px 18px 40px}
+.rep h1{font:700 28px/1.1 "Inter Tight",Inter,sans-serif;margin:0 0 6px}
+.rep h2{font:700 24px/1.1 "Inter Tight",Inter,sans-serif;margin:34px 0 8px;padding-bottom:6px;border-bottom:3px solid #00463c}
+.rep .lh{border-bottom:3px solid #00463c;padding-bottom:12px;margin-bottom:22px;font-size:14px;line-height:1.45;color:#3d4a45}.rep .lh b{display:block;font:700 22px/1.2 "Inter Tight",Inter,sans-serif;color:#00463c}
+.rep .meta{color:#5b6b65;font-size:14px}
+.rep .sum{width:100%;border-collapse:collapse;margin:18px 0}.rep .sum td{padding:8px 0;border-bottom:1px solid #dde4e0}.rep .sum td:last-child{text-align:right;font-weight:600;white-space:nowrap}
+.rep .sum tr.big td{font-size:19px;font-weight:700;color:#00463c}
+.rep .note{background:#eef6e4;padding:10px 12px;border-radius:8px;font-size:14px}
+.rep .rt{width:100%;border-collapse:collapse;font-size:14px}
+.rep .rt th{text-align:left;font-size:12px;color:#5b6b65;border-bottom:1px solid #c9d3ce;padding:6px 4px;font-weight:600}
+.rep .rt td{padding:8px 4px;vertical-align:top}.rep .r{text-align:right;white-space:nowrap}
+.rep .rt tbody{border-bottom:1px solid #dde4e0}.rep small{color:#5b6b65}
+.rep .dt td{padding-top:0;font-size:13px;color:#3d4a45}.rep .dt ul{margin:2px 0 6px;padding-left:18px}
+.rep .st td{font-weight:700;border-top:2px solid #15201c;padding-top:8px}
+.rep .upg{border-left:3px solid #7b4bb7;background:#f6f1fc;padding:6px 10px;margin:6px 0;border-radius:0 6px 6px 0;font-size:13px}.rep .upg .g4{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,auto);gap:4px 12px;padding:2px 0}.rep .upg .g4.hd span{font-size:11px;color:#6b5a85;font-weight:600}.rep .upg .g2,.rep .upg.tot>div{display:flex;justify-content:space-between;gap:12px;padding:2px 0}.rep .upg .dd,.rep .upg.dd{color:#9b2c1f;font-weight:600}.rep .upg .cl{font-weight:700;border-top:1px solid #d9cbee;margin-top:3px;padding-top:3px}
+.rep .up{color:#c0392b;font-weight:600}
+.rep .pics{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}.rep .pics figure{margin:0;width:160px}.rep .pics img{width:160px;height:120px;object-fit:cover;border-radius:4px;display:block}.rep .pics figcaption{font-size:11px;color:#5b6b65}
+.rep .pb{margin-top:40px}
+.rep .rcp{margin:0 0 28px;break-inside:avoid}.rep .rcp img{display:block;max-width:100%;max-height:9in;margin-top:6px;border:1px solid #dde4e0}.rep .rcp figcaption,.rep .pg figcaption{font-size:13px;color:#3d4a45}
+.rep .pg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}.rep .pg figure{margin:0;break-inside:avoid}.rep .pg img{display:block;width:100%;height:3.3in;object-fit:contain;background:#f2f5f3;border:1px solid #dde4e0}
+@media print{@page{margin:.5in}.rep{padding:0;max-width:none}.rep .pb{break-before:page;margin-top:0}.rep h2{break-after:avoid}.rep .rt tbody{break-inside:avoid}}
+.rep .empty{color:#5b6b65;font-style:italic}
+</style>
+<style>
+.rbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;max-width:900px;margin:16px auto;padding:0 max(4vw,12px)}
+.rbar button{min-height:48px;padding:0 20px;border:0;border-radius:10px;background:var(--brand);color:#fff;font-weight:600;cursor:pointer}
+.rbar span{font-size:14px;color:var(--mute);flex:1 1 260px}
+.paper{padding:0 max(2vw,8px) 60px}
+@media print{.top,.tot,#vLog,#vSet,#vFil,.rbar,.scrim,.toast,.lb,.login{display:none!important}body{background:#fff}.paper{padding:0}.paper .rep{box-shadow:none;border-radius:0}}.paper .rep{border-radius:6px;box-shadow:0 1px 3px #0002}
+</style>
+<main id="vRep" hidden>
+  <div class="rbar"><button type="button" id="dlBtn">Print report</button><span id="dlHint">Prints the report, then the receipt pages, then the photo pages. On iPhone or iPad, pinch out on the print preview to save it as a PDF.</span></div>
+  <div class="paper"><div class="rep" id="rep"></div></div>
+</main>
+
+<style>
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin:18px 0;display:grid;gap:12px}
+.card h2{font-size:24px}.card p{margin:0}
+</style>
+<main id="vSet" class="wrap" hidden>
+  <section class="card"><h2>Your rates</h2><p class="mute">New time entries start at this rate. Markup applies to materials in every total.</p>
+    <label>Labor rate ($/hr)<input id="sRate" inputmode="decimal"></label>
+    <label>Material markup (%)<input id="sMk" inputmode="decimal"></label>
+    </section>
+  <section class="card"><h2>Report header</h2><p class="mute">Printed at the top of the report, in this order.</p>
+    <label>Name<input id="sName"></label>
+    <label>Business<input id="sBiz"></label>
+    <label>CCB #<input id="sCcb" inputmode="numeric"></label>
+    <label>Phone<input id="sPh" type="tel"></label>
+  </section>
+  <section class="card"><h2>Job</h2>
+    <label>Open job<select id="jobSel"></select></label>
+    <label class="b">Import a job file<input type="file" accept=".json,application/json" id="jobImp"></label>
+    <button type="button" class="ghost" id="signOut" style="min-height:48px;border-radius:10px;border:0;font-weight:600;cursor:pointer">Sign out</button>
+  </section>
+  <section class="card"><h2>Put it on your iPhone</h2><p>Open this page in Safari, tap Share, then <b>Add to Home Screen</b>. It opens like an app. Every change saves as you make it and syncs to your other devices.</p></section>
+</main>
+
+<style>
+.scrim{position:fixed;inset:0;background:#0009;z-index:20;display:flex;align-items:flex-end;justify-content:center}
+.scrim[hidden]{display:none}
+.sheet{background:var(--card);width:min(560px,100%);border-radius:16px 16px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));max-height:92vh;overflow:auto;display:grid;gap:12px}
+.sheet h3{font-size:21px}.hint{font-size:12px;color:var(--mute);font-weight:400}
+.act{display:flex;gap:8px}.act button{flex:1;min-height:50px;border-radius:10px;border:0;font-weight:600;cursor:pointer}
+.pri{background:var(--brand);color:#fff}.ghost{background:var(--soft);color:var(--ink)}
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;z-index:30;max-width:90vw}
+.toast:empty{display:none}
+</style>
+<style>
+.fh{display:flex;justify-content:space-between;align-items:end;gap:10px;border-bottom:3px solid var(--acc);padding-bottom:8px;margin:28px 0 12px}
+.fh h2{font-size:clamp(28px,6.5vw,38px)}
+.ub{flex:none!important;padding:0 18px}
+.rc{display:grid;grid-template-columns:96px minmax(0,1fr) auto;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;margin:8px 0;align-items:start}
+.th{width:96px;height:96px;border-radius:8px;background:var(--soft);display:flex;align-items:center;justify-content:center;font:700 15px "Inter Tight",sans-serif;border:0;padding:0;cursor:pointer;overflow:hidden;color:var(--ink)}
+.th img,.thb img{width:100%;height:100%;object-fit:cover;display:block}
+.thb{border:0;padding:0;background:var(--soft);width:100%;aspect-ratio:4/3;border-radius:8px;overflow:hidden;cursor:pointer;display:block}
+.rid{font:700 17px "Inter Tight",sans-serif;margin-bottom:4px}
+.rf{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:4px}
+@media(max-width:600px){.rf{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.rf label:nth-child(2){grid-column:1/-1}.rc{grid-template-columns:72px minmax(0,1fr) auto}.th{width:72px;height:72px}}
+.pl select{margin-top:4px;font-size:14px}
+.lk{background:none;border:0;padding:0 2px;color:var(--acc);font-weight:600;text-decoration:underline;cursor:pointer;font-size:13px}
+.lb{position:fixed;inset:0;background:#000e;z-index:40;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:20px}
+.lb[hidden]{display:none}.lb img{max-width:100%;max-height:80vh;border-radius:6px}.lb a{color:#e6f5c8;font-weight:600}
+.lb button{min-height:48px;padding:0 24px;border:0;border-radius:10px;background:#fff;color:#000;font-weight:600}
+</style>
+<main id="vFil" class="wrap" hidden>
+  <div class="fh"><h2>Receipts</h2><label class="b ub">Upload receipts<input type="file" accept="image/*,application/pdf" multiple id="upR"></label></div>
+  <p class="mute" id="upRs">Photos or PDFs. Each gets a number (R001…) you can pick when you log a material.</p>
+  <div id="rcList"></div>
+  <div class="fh"><h2>Photos</h2><label class="b ub">Upload photos<input type="file" accept="image/*" multiple id="upP"></label></div>
+  <p class="mute" id="upPs">Each gets a number (P001…). Pick the line it belongs to, or link it from a time or material entry.</p>
+  <div class="ph" id="phList"></div>
+</main>
+<style>
+.login{position:fixed;inset:0;z-index:50;background:var(--brand);display:flex;align-items:center;justify-content:center;padding:20px}
+.login[hidden]{display:none}
+.login form{background:var(--card);border-radius:16px;padding:24px 20px;width:min(420px,100%);display:grid;gap:12px}
+.login h2{font-size:28px}.login button{min-height:50px;border-radius:10px;border:0;font-weight:600;cursor:pointer}
+</style>
+<div class="login" id="login" hidden><form id="lf"><h2>Sign in</h2><p class="mute" style="margin:0">Use the same login as your estimator.</p>
+<label>Email<input name="email" type="email" autocomplete="username" required></label>
+<label>Password<input name="pw" type="password" autocomplete="current-password" required></label>
+<button class="pri">Sign in</button><p class="mute" id="lerr" style="margin:0"></p></form></div>
+<div class="lb" id="lb" hidden><img alt=""><a id="lbA" href="#" target="_blank" rel="noopener" hidden>Open PDF</a><button type="button" id="lbX">Close</button></div>
+<div class="scrim" id="scrim" hidden><form class="sheet" id="sheet"><h3 id="shT"></h3><div id="shB" style="display:grid;gap:12px"></div><div class="act"><button type="button" class="ghost" id="shX">Cancel</button><button class="pri">Save</button></div></form></div>
+<div class="toast" id="toast" role="status"></div>
+<datalist id="roomList"></datalist>
+
+<script src="firebase-config.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const m=v=>((v||0)<-0.004?'-':'')+'$'+Math.abs(v||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const q=v=>v==null||v===''?'—':(+v).toLocaleString('en-US',{maximumFractionDigits:2});
+const td=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const fd=s=>{if(!s)return'';const p=String(s).split('-');return p.length===3?(+p[1])+'/'+(+p[2])+'/'+p[0]:esc(s)};
+const num=v=>{if(v===''||v==null)return null;const n=+String(v).replace(/[$,%\s]/g,'');return isFinite(n)?n:null};
+const TYPES=['As scoped','Qty/price difference','Missed item','Upgrade (betterment)','Code requirement','Owner remodel'];
+const TC={'As scoped':'t0','Qty/price difference':'t1','Missed item':'t2','Upgrade (betterment)':'t3','Code requirement':'t4','Owner remodel':'t5'};
+const STAGES=['Before','Hidden damage','During','After','Receipt'];
+const DEF={name:'Peter J. Delmar Jr.',biz:'Delmar Company LLC',ccb:'244657',phone:'503-840-5643'};const hv=k=>S.set[k]??DEF[k];
+const PX='data:image/gif;base64,R0lGODlhAQABAAAAACw=',BL={},BP={};
+const im=u=>u&&String(u).startsWith('fs:')?`src="${BL[u.slice(3)]||PX}" data-fs="${esc(u.slice(3))}"`:`src="${esc(u||'')}"`;
+function getBlob(id){if(BL[id])return Promise.resolve(BL[id]);if(BP[id])return BP[id];
+  return BP[id]=FB.F.getDoc(FB.F.doc(FB.fs,'users/'+UID+'/claimJobs/'+JOB+'/blobs/'+id)).then(async s=>{if(!s.exists())return'';const b=await (await fetch(s.data().data)).blob();return BL[id]=URL.createObjectURL(b)}).catch(()=>'').finally(()=>{delete BP[id]})}
+function hydrate(){document.querySelectorAll('img[data-fs]').forEach(x=>{const id=x.dataset.fs;if(BL[id]){if(x.getAttribute('src')!==BL[id])x.src=BL[id];return}getBlob(id).then(u=>{if(u)document.querySelectorAll(`img[data-fs="${id}"]`).forEach(y=>y.src=u)})})}
+const S={items:[],time:[],mats:[],photos:[],notes:[],receipts:[],set:{}};let rid={};
+const open=new Set(),up={};let db=null,assets=null,pend=false,sh=null,pid={},JD={},JOB=null,JOBS=[],FB=null,UID=null,subs=[],jobsUnsub=null;
+
+function toast(t){const e=$('#toast');e.textContent=t;clearTimeout(toast.t);toast.t=setTimeout(()=>e.textContent='',3500)}
+function status(t){$('#status').textContent=t}
+async function safe(fn){try{await fn();return true}catch(e){toast('Could not save: '+(e&&(e.code||e.message)||'error'));return false}}
+const isNum=id=>/^\d+$/.test(id);
+const lbl=it=>isNum(it.id)?'#'+it.id:it.id;
+const mk=()=>+S.set.markup||0;
+
+function calc(it){
+  const t=S.time.filter(x=>x.line===it.id),ma=S.mats.filter(x=>x.line===it.id),refd=new Set([...S.time,...S.mats].filter(x=>x.line===it.id).map(x=>x.photoId).filter(Boolean)),ph=S.photos.filter(x=>x.line===it.id||refd.has(x.id));
+  const hrs=t.reduce((a,x)=>a+(+x.hours||0),0),lab=t.reduce((a,x)=>a+(+x.hours||0)*(+x.rate||0),0);
+  const mat=ma.reduce((a,x)=>a+(+x.cost||0),0),like=ma.reduce((a,x)=>a+(x.like==null?(+x.cost||0):+x.like),0);
+  const k=1+mk()/100,total=lab+mat*k,claim=it.type==='Owner remodel'?0:lab+like*k,started=t.length+ma.length>0;
+  return{t,ma,ph,hrs,lab,matk:mat*k,total,claim,started,diff:started?claim-(+it.rcv||0):null,owner:total-claim};
+}
+function totals(){let f=0,fs=0,c=0,s=0,o=0;for(const it of S.items){const k=calc(it);f+=+it.rcv||0;if(k.started&&it.type!=='Owner remodel'){fs+=+it.rcv||0;c+=k.claim;s+=k.diff}o+=k.owner}return{f,fs,c,s,o}}
+function groups(){const g=new Map();for(const it of [...S.items].sort((a,b)=>(a.n||0)-(b.n||0))){if(!g.has(it.room))g.set(it.room,[]);g.get(it.room).push(it)}if(g.has('General')){const gen=g.get('General');g.delete('General');return new Map([['General',gen],...g])}return g}
+
+const rcOf=id=>S.receipts.find(x=>x.id===id),phOf=id=>S.photos.find(x=>x.id===id);
+const rcLink=x=>{const c=x.receiptId&&rcOf(x.receiptId);return c?` <button type="button" class="lk" data-view="${esc(c.url)}" data-pdf="${c.ctype==='application/pdf'?1:''}">Receipt ${rid[c.id]}</button>`:''};
+const phLink=x=>{const p=x.photoId&&phOf(x.photoId);return p?` <button type="button" class="lk" data-view="${esc(p.url)}">Photo ${pid[p.id]}</button>`:''};
+const rcName=c=>[rid[c.id],c.vendor,c.date?fd(c.date):'',c.total!=null&&c.total!==''?m(c.total):''].filter(Boolean).join(' · ');
+const rcOpts=v=>'<option value="">No receipt</option>'+[...S.receipts].sort((a,b)=>(a.ts||0)-(b.ts||0)).map(c=>`<option value="${esc(c.id)}"${c.id===v?' selected':''}>${esc(rcName(c))}</option>`).join('');
+const phOpts=v=>'<option value="">No photo</option>'+[...S.photos].sort((a,b)=>(a.ts||0)-(b.ts||0)).map(p=>{const it=S.items.find(i=>i.id===p.line);return `<option value="${esc(p.id)}"${p.id===v?' selected':''}>${esc([pid[p.id],p.stage,it?lbl(it)+' '+it.desc.slice(0,30):''].filter(Boolean).join(' · '))}</option>`}).join('');
+const lineOpts=v=>'<option value="">Not on a line yet</option>'+[...S.items].sort((a,b)=>(a.n||0)-(b.n||0)).map(it=>`<option value="${esc(it.id)}"${it.id===v?' selected':''}>${esc(lbl(it)+' '+it.room+': '+it.desc.slice(0,38))}</option>`).join('');
+function filesHTML(){
+  const rc=[...S.receipts].sort((a,b)=>(b.ts||0)-(a.ts||0)).map(c=>{const used=[...new Set(S.mats.filter(x=>x.receiptId===c.id).map(x=>{const it=S.items.find(i=>i.id===x.line);return it?lbl(it):''}).filter(Boolean))];const pdf=c.ctype==='application/pdf';
+    return `<div class="rc"><button type="button" class="th" data-view="${esc(c.url)}" data-pdf="${pdf?1:''}" aria-label="View receipt">${pdf?'PDF':`<img ${im(c.url)} alt="" loading="lazy">`}</button><div><div class="rid">${rid[c.id]}</div><div class="rf"><label>Date<input type="date" data-rf="${esc(c.id)}" data-k="date" value="${esc(c.date||'')}"></label><label>Vendor<input data-rf="${esc(c.id)}" data-k="vendor" value="${esc(c.vendor||'')}"></label><label>Total ($)<input inputmode="decimal" data-rf="${esc(c.id)}" data-k="total" value="${esc(c.total??'')}"></label></div><small class="mute">${used.length?'Used on '+used.map(esc).join(', '):'Not linked to a material yet'}</small></div><button type="button" class="del" data-del="receipts/${esc(c.id)}" aria-label="Delete receipt">✕</button></div>`}).join('');
+  const ph=[...S.photos].sort((a,b)=>(b.ts||0)-(a.ts||0)).map(p=>`<figure><button type="button" class="thb" data-view="${esc(p.url)}" aria-label="View photo"><img ${im(p.url)} alt="" loading="lazy"></button><figcaption><b>${pid[p.id]}</b><select data-pf="${esc(p.id)}" aria-label="Stage">${STAGES.map(s=>`<option${s===p.stage?' selected':''}>${s}</option>`).join('')}</select><button type="button" class="del" data-del="photos/${esc(p.id)}" aria-label="Delete photo">✕</button></figcaption><label class="pl"><select data-pl="${esc(p.id)}" aria-label="Line">${lineOpts(p.line)}</select></label></figure>`).join('');
+  $('#rcList').innerHTML=rc||'<p class="mute">No receipts yet.</p>';$('#phList').innerHTML=ph||'<p class="mute">No photos yet.</p>';
+}
+function itemHTML(it,k){
+  const id=esc(it.id),d=k.diff;
+  const dh=d==null?'<span class="mute">Not started</span>':`<span class="${d>0.004?'up':'dn'}">${d>0.004?'+':''}${m(d)}</span>`;
+  const meta=[it.insQty!=null?q(it.insQty)+' '+esc(it.unit):'',it.rcv?'Farmers '+m(it.rcv):'Not in estimate',k.hrs?q(k.hrs)+' hr':'',k.ph.length?k.ph.length+' photo'+(k.ph.length>1?'s':''):''].filter(Boolean).join(' · ');
+  return `<details class="it" data-id="${id}"${open.has(it.id)?' open':''}><summary>
+<span class="ln">${esc(lbl(it))}</span>
+<span class="ds"><b>${esc(it.desc)}</b><small>${meta}</small><span class="pill ${TC[it.type]||'t0'}">${esc(it.type||'As scoped')}</span></span>
+<span class="vs num"><b>${k.started?m(k.claim):''}</b>${dh}</span></summary>
+<div class="body">
+<div class="ctl"><label>Type<select data-f="type">${TYPES.map(t=>`<option${t===it.type?' selected':''}>${t}</option>`).join('')}</select></label>
+<label>Actual qty${it.unit?' ('+esc(it.unit)+')':''}<input inputmode="decimal" data-f="qty" value="${esc(it.qty??'')}"></label></div>
+<div class="btns"><button type="button" data-act="time">+ Time</button><button type="button" data-act="mat">+ Material</button>${assets?'<label class="b">+ Photo<input type="file" accept="image/*" multiple data-photo="1"></label>':''}</div>
+${up[it.id]?`<p class="mute">${esc(up[it.id])}</p>`:''}
+${k.t.length?`<h4>Time</h4><ul class="ent">${k.t.map(x=>`<li><span>${fd(x.date)} · ${q(x.hours)} hr × ${m(x.rate)}${x.worker?' · '+esc(x.worker):''}${x.work?'<br><small>'+esc(x.work)+'</small>':''}${phLink(x)}</span><span class="num">${m((+x.hours||0)*(+x.rate||0))}</span><button type="button" class="del ed" data-ed="time/${esc(x.id)}" aria-label="Edit">✎</button><button type="button" class="del" data-del="time/${esc(x.id)}" aria-label="Delete">✕</button></li>`).join('')}</ul>`:''}
+${k.ma.length?`<h4>Materials</h4><ul class="ent">${k.ma.map(x=>`<li><span>${fd(x.date)} · ${x.qty!=null?q(x.qty)+' '+esc(x.unit||'EA')+' ':''}${esc(x.item)}${x.qty!=null?' @ '+m(x.price):''}${x.vendor?' · '+esc(x.vendor):''}${x.like!=null?`<br><small>Upgrade from ${esc(x.likeName||'original spec')}: claimed ${m(x.like)}, deduction ${m(x.like-x.cost)}</small>`:''}${rcLink(x)}${phLink(x)}</span><span class="num">${m(x.cost)}</span><button type="button" class="del ed" data-ed="mats/${esc(x.id)}" aria-label="Edit">✎</button><button type="button" class="del" data-del="mats/${esc(x.id)}" aria-label="Delete">✕</button></li>`).join('')}</ul>`:''}
+${k.ph.length?`<h4>Photos</h4><div class="ph">${k.ph.map(p=>`<figure><button type="button" class="thb" data-view="${esc(p.url)}" aria-label="View photo"><img ${im(p.url)} alt="" loading="lazy"></button><figcaption><b>${pid[p.id]||''}</b><select data-pf="${esc(p.id)}" aria-label="Stage">${STAGES.map(s=>`<option${s===p.stage?' selected':''}>${s}</option>`).join('')}</select><button type="button" class="del" data-del="photos/${esc(p.id)}" aria-label="Delete photo">✕</button></figcaption></figure>`).join('')}</div>`:''}
+<label class="full">Notes / justification for the adjuster<textarea data-f="notes" rows="2">${esc(it.notes)}</textarea></label>${isNum(it.id)?'':'<button type="button" class="lnk" data-act="line">Edit line name</button>'}
+</div></details>`;
+}
+
+function notesHTML(){const ns=[...S.notes].sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))||(b.ts||0)-(a.ts||0));
+  return `<div class="it nt"><div class="nh"><h3>Job notes</h3><button type="button" class="nb" data-act="note">+ Note</button></div>${ns.length?`<ul class="ent">${ns.map(x=>`<li><span>${esc(x.text)}<br><small>${fd(x.date)}</small></span><span></span><button type="button" class="del ed" data-ed="notes/${esc(x.id)}" aria-label="Edit">✎</button><button type="button" class="del" data-del="notes/${esc(x.id)}" aria-label="Delete note">✕</button></li>`).join('')}</ul>`:'<p class="mute">Special conditions, talks with the adjuster, anything found on site.</p>'}</div>`}
+function repHTML(src){
+  const T=totals(),g=groups(),rate=S.set.rate;let body='';const own=[],apx=[];
+  for(const[room,list]of g){const rows=[];
+    for(const it of list){const k=calc(it);if(k.owner>0.004)own.push([it,k]);if(it.type==='Owner remodel')continue;if(!k.started&&!k.ph.length&&!it.notes&&(it.qty==null||it.qty===''))continue;
+      const det=[];
+      if(it.qty!=null&&it.qty!=='')det.push(`Quantity: Farmers ${q(it.insQty)} ${esc(it.unit)}, actual ${q(it.qty)} ${esc(it.unit)}`);
+      if(k.t.length)det.push('Labor, '+q(k.hrs)+' hr<ul>'+k.t.map(x=>`<li>${fd(x.date)}: ${q(x.hours)} hr × ${m(x.rate)}${x.work?', '+esc(x.work):''}${x.photoId&&pid[x.photoId]?', photo '+pid[x.photoId]:''}</li>`).join('')+'</ul>');
+      if(k.ma.length){const kk=1+mk()/100;let ded=0;det.push('Materials'+(mk()?` (plus ${q(mk())}% O&amp;P)`:'')+'<ul>'+k.ma.map(x=>{const qn=x.qty!=null?q(x.qty)+' '+esc(x.unit||'EA')+' ':'';let u='';
+        if(x.like!=null){const dd=(+x.cost||0)-(+x.like||0);ded+=dd;const mkc=mk()>0,ic=+x.cost||0,lc=+x.like||0,row=(lab,c,cls='')=>`<div class="g4 ${cls}"><span>${lab}</span><span class="r">${m(c)}</span>${mkc?`<span class="r">${m(c*(kk-1))}</span><span class="r">${m(c*kk)}</span>`:''}</div>`;
+          u=`<div class="upg"><div class="g4 hd"><span></span><span class="r">Cost</span>${mkc?`<span class="r">+${q(mk())}% O&amp;P</span><span class="r">Subtotal</span>`:''}</div>${row(`Installed (upgrade): ${qn}${esc(x.item)}${x.qty!=null?' @ '+m(x.price):''}`,ic)}${row(`Original spec: ${qn}${esc(x.likeName||'like-kind material')}${x.likeEach!=null&&x.qty!=null?' @ '+m(x.likeEach):''}`,lc)}<div class="g2 dd"><span>Upgrade deduction, paid by owner</span><span class="r">${m(-(ic-lc)*kk)}</span></div><div class="g2 cl"><span>Claimed for this material</span><span class="r">${m(lc*kk)}</span></div></div>`}
+        return `<li>${fd(x.date)}: ${qn}${esc(x.item)}${x.qty!=null?' @ '+m(x.price):''}${x.vendor?', '+esc(x.vendor):''}, ${m(x.cost)}${x.receiptId&&rid[x.receiptId]?', receipt '+rid[x.receiptId]:(x.receipt?', receipt '+esc(x.receipt):'')}${x.photoId&&pid[x.photoId]?', photo '+pid[x.photoId]:''}${u}</li>`}).join('')+'</ul>');
+        if(ded>0.004)det.push(`<div class="upg dd tot"><div><span>Total upgrade deduction on this line${mk()?` (incl. ${q(mk())}% O&amp;P)`:''}</span><span class="r">${m(-ded*kk)}</span></div></div>`)}
+      if(it.notes)det.push('Justification: '+esc(it.notes));
+      if(k.ph.length){k.ph.forEach(p=>{if(!apx.some(a=>a[0].id===p.id))apx.push([p,it])});det.push('Photos: '+k.ph.map(p=>`${pid[p.id]||''} (${esc(p.stage)})`).join(', ')+' <small>(see photo pages)</small>')}
+      rows.push(`<tbody><tr><td>${esc(lbl(it))}</td><td><b>${esc(it.desc)}</b><br><small>${esc(it.type)}</small></td><td class="r">${it.rcv?m(it.rcv):'—'}</td><td class="r">${k.started?m(k.claim):'—'}</td><td class="r ${k.diff>0.004?'up':''}">${k.diff==null?'—':(k.diff>0.004?'+':'')+m(k.diff)}</td></tr>${det.length?`<tr class="dt"><td></td><td colspan="4">${det.join('<br>')}</td></tr>`:''}</tbody>`);
+    }
+    if(room==='General'&&S.notes.length)rows.unshift(...[...S.notes].sort((a,b)=>String(a.date||'').localeCompare(String(b.date||''))||(a.ts||0)-(b.ts||0)).map(x=>`<tbody><tr><td>Note</td><td style="white-space:pre-wrap"><b>${esc(x.text)}</b><br><small>${fd(x.date)}</small></td><td class="r">—</td><td class="r">—</td><td class="r">—</td></tr></tbody>`));
+    let sf=0,sc=0,sd=0;for(const it of list){if(it.type==='Owner remodel')continue;const k=calc(it);if(k.started){sf+=+it.rcv||0;sc+=k.claim;sd+=k.diff}}
+    if(sc>0||sf>0)rows.push(`<tfoot><tr class="st"><td></td><td><b>${esc(room)} total</b></td><td class="r">${m(sf)}</td><td class="r">${m(sc)}</td><td class="r ${sd>0.004?'up':''}">${sd>0.004?'+':''}${m(sd)}</td></tr></tfoot>`);
+    if(rows.length)body+=`<h2>${esc(room)}</h2>${room==='General'?'<p class="meta" style="margin:-2px 0 8px">Material gathering, supply runs and job-wide notes</p>':''}<table class="rt"><thead><tr><th>Line</th><th>Description</th><th class="r">Farmers</th><th class="r">Actual</th><th class="r">Difference</th></tr></thead>${rows.join('')}</table>`;
+  }
+  const ownH=own.length?`<h2>Not claimed: paid by owner</h2><table class="rt"><thead><tr><th>Line</th><th>Description</th><th class="r">Owner pays</th></tr></thead>${own.map(([it,k])=>`<tbody><tr><td>${esc(lbl(it))}</td><td>${esc(it.desc)}<br><small>${it.type==='Owner remodel'?'Remodel work, not part of the loss':'Upgrade above like-kind material'}</small></td><td class="r">${m(k.owner)}</td></tr></tbody>`).join('')}</table>`:'';
+  return `<div class="lh">${hv('name')?'<b>'+esc(hv('name'))+'</b>':''}${[hv('biz'),hv('ccb')?'CCB #'+hv('ccb'):'',hv('phone')].filter(Boolean).map(x=>'<div>'+esc(x)+'</div>').join('')}</div><h1>Supplement request: time and materials</h1>
+<div class="meta">${JD.insured?'Insured: '+esc(JD.insured):''}${JD.address?' · '+esc(JD.address):''}<br>${[JD.carrier&&JD.claim?esc(JD.carrier)+' claim '+esc(JD.claim):'',JD.policy?'Policy '+esc(JD.policy):'',JD.lossDate?'Loss date '+esc(JD.lossDate):''].filter(Boolean).join(' · ')}<br>${fd(td())}</div>
+<table class="sum"><tr><td>Farmers estimate for the lines below (RCV incl. O&amp;P)</td><td>${m(T.fs)}</td></tr><tr><td>Actual cost of those lines, like-kind materials</td><td>${m(T.c)}</td></tr><tr class="big"><td>Supplement requested</td><td>${m(T.s)}</td></tr></table>
+<p class="note">Actual costs are time and materials recorded on site${rate?`, labor at ${m(rate)}/hr`:''}${mk()?`, materials at cost plus ${q(mk())}%`:', materials at cost'}. Where the owner chose an upgraded material, only the like-kind cost is claimed and the owner pays the difference. Photos are numbered and tied to each line. Lines from the Farmers estimate that are not listed here are accepted as written.</p>
+${body||'<p class="empty">No work logged yet. Lines appear here as time and materials are entered.</p>'}${ownH}${(()=>{const ids=new Set(S.mats.filter(x=>{const it=S.items.find(i=>i.id===x.line);return x.receiptId&&it&&it.type!=='Owner remodel'}).map(x=>x.receiptId));const rs=[...S.receipts].filter(c=>ids.has(c.id)).sort((a,b)=>(a.ts||0)-(b.ts||0));if(!rs.length)return'';
+  return `<section class="pb"><h2>Receipts</h2>${rs.map(c=>{const sr=(c.url||''),pdf=c.ctype==='application/pdf';const used=[...new Set(S.mats.filter(x=>x.receiptId===c.id).map(x=>{const it=S.items.find(i=>i.id===x.line);return it?lbl(it):''}).filter(Boolean))];
+    return `<figure class="rcp"><figcaption><b>${esc(rcName(c))}</b>${used.length?' · for '+used.map(esc).join(', '):''}</figcaption>${pdf?`<p class="empty">PDF receipt: print it separately${sr?` (<button type="button" class="lk" data-view="${esc(sr)}" data-pdf="1">open ${rid[c.id]}</button>)`:''}.</p>`:(sr?`<img ${im(sr)} alt="">`:'')}</figure>`}).join('')}</section>`})()}${apx.length?`<section class="pb"><h2>Photos</h2><div class="pg">${apx.sort((a,b)=>(a[0].ts||0)-(b[0].ts||0)).map(([p,it])=>{const sr=(p.url||'');return `<figure>${sr?`<img ${im(sr)} alt="">`:''}<figcaption><b>${pid[p.id]||''}</b> · ${esc(p.stage)} · ${esc(lbl(it)+' '+it.room+': '+it.desc)}${p.date?' · '+fd(p.date):''}</figcaption></figure>`}).join('')}</div></section>`:''}`;
+}
+
+function draw(){
+  const a=document.activeElement;if(a&&a.closest&&a.closest('#vLog,#vSet,#vFil')&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)&&a.type!=='file'){pend=true;return}
+  rid={};[...S.receipts].sort((x,y)=>(x.ts||0)-(y.ts||0)).forEach((c,i)=>rid[c.id]='R'+String(i+1).padStart(3,'0'));pid={};[...S.photos].sort((x,y)=>(x.ts||0)-(y.ts||0)).forEach((p,i)=>pid[p.id]='P'+String(i+1).padStart(3,'0'));
+  const T=totals();$('#kF').textContent=m(T.f);$('#kC').textContent=m(T.c);$('#kS').textContent=(T.s>0.004?'+':'')+m(T.s);$('#kO').textContent=m(T.o);
+  const g=groups();let h='';
+  for(const[room,list]of g){let f=0,la=0,mt=0,tt=0;const rows=list.map(it=>{const k=calc(it);f+=+it.rcv||0;la+=k.lab;mt+=k.matk;tt+=k.total;return itemHTML(it,k)}).join('');
+    const gen=room==='General';h+=`<section class="room"><div class="rh"><div><h2>${esc(room)}</h2>${gen?'<div class="rsub">Material gathering, supply runs and job-wide notes</div>':''}</div><div class="rs num">Labor ${m(la)} · Materials ${m(mt)}<br><b>Total ${m(tt)}</b><br>Farmers ${m(f)}</div></div>${gen?notesHTML():''}${rows}${gen?'<button type="button" class="add gadd" id="addGen">+ Add a General line</button>':''}</section>`}
+  $('#rooms').innerHTML=h;
+  $('#roomList').innerHTML=[...g.keys()].map(r=>`<option value="${esc(r)}">`).join('');
+  if(!$('#vFil').hidden)filesHTML();
+  if(!$('#vRep').hidden)$('#rep').innerHTML=repHTML(id=>id);
+  hydrate();$('#sRate').value=S.set.rate??'';$('#sMk').value=S.set.markup??'';$('#sName').value=hv('name');$('#sBiz').value=hv('biz');$('#sCcb').value=hv('ccb');$('#sPh').value=hv('phone');
+}
+document.addEventListener('focusout',()=>setTimeout(()=>{if(pend){pend=false;draw()}},60));
+
+const R=$('#rooms');
+R.addEventListener('toggle',e=>{const d=e.target;if(d.classList&&d.classList.contains('it')){d.open?open.add(d.dataset.id):open.delete(d.dataset.id)}},true);
+R.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;if(b.id==='addGen'){if(!db)return toast('Sign in to save');openSheet('gen');return}const it=b.closest('.it');if(!it)return;
+  if(b.dataset.ed){if(!db)return toast('Sign in to save');const[c,eid]=b.dataset.ed.split('/');openSheet({time:'time',mats:'mat',notes:'note'}[c],it.dataset.id||null,eid);return}
+  if(b.dataset.act){if(!db)return toast('Sign in to save');openSheet(b.dataset.act,it.dataset.id||null);return}
+  if(b.dataset.del){if(!b.classList.contains('arm')){b.classList.add('arm');b.textContent='Delete?';setTimeout(()=>{b.classList.remove('arm');b.textContent='✕'},3000);return}
+    const path=b.dataset.del;if(path.startsWith('photos/')){const p=S.photos.find(x=>'photos/'+x.id===path);if(await safe(()=>db.doc(path).delete())&&p&&assets){try{await assets.delete(p.asset)}catch(_){}}}else await safe(()=>db.doc(path).delete())}
+});
+R.addEventListener('change',async e=>{const t=e.target,it=t.closest('.it');if(!it||!db)return;const id=it.dataset.id;
+  if(t.dataset.f){const v=t.dataset.f==='qty'?num(t.value):t.value;await safe(()=>db.doc('items/'+id).update({[t.dataset.f]:v}))}
+  else if(t.dataset.pf)await safe(()=>db.doc('photos/'+t.dataset.pf).update({stage:t.value}));
+  else if(t.dataset.photo){const fs=[...t.files];t.value='';t.blur();upload(id,fs)}
+});
+
+async function shrink(file){try{const bmp=await createImageBitmap(file);const s=Math.min(1,1800/Math.max(bmp.width,bmp.height));const c=document.createElement('canvas');c.width=Math.round(bmp.width*s);c.height=Math.round(bmp.height*s);c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);return await new Promise(r=>c.toBlob(b=>r(b||file),'image/jpeg',.82))}catch(_){return file}}
+async function upload(id,files){
+  for(let i=0;i<files.length;i++){up[id]=`Uploading photo ${i+1} of ${files.length}…`;draw();
+    try{const b=await shrink(files[i]);const r=await assets.upload(b,b.type==='image/jpeg'?{type:'image/jpeg'}:undefined);
+      await db.collection('photos').add({line:id,asset:r.id,url:r.url,stage:'During',date:td(),ts:Date.now()})}
+    catch(e){toast('Photo failed: '+(e&&(e.code||e.message)||'error'))}}
+  delete up[id];draw();
+}
+
+const fld=(l,n,v='',o={})=>`<label>${l}${o.hint?` <span class="hint">${o.hint}</span>`:''}<input name="${n}" type="${o.type||'text'}" value="${esc(v)}"${o.im?` inputmode="${o.im}"`:''}${o.list?` list="${o.list}"`:''}${o.req?' required':''}></label>`;
+const sel=(l,n,opts,v)=>`<label>${l}<select name="${n}">${opts.map(o=>`<option${o===v?' selected':''}>${o}</option>`).join('')}</select></label>`;
+function openSheet(kind,id,eid){
+  sh={kind,id,eid};const it=S.items.find(x=>x.id===id);let h='';const nm=it?' · '+lbl(it)+' '+it.desc:'';
+  const E=eid?(kind==='time'?S.time:kind==='mat'?S.mats:S.notes).find(x=>x.id===eid)||{}:{};const ed=!!eid;
+  if(kind==='time'){$('#shT').textContent=(ed?'Edit time':'Log time')+nm;
+    h=fld('Date','date',E.date||td(),{type:'date'})+fld('Hours','hours',E.hours??'',{im:'decimal',req:1})+fld('Rate ($/hr)','rate',ed?E.rate:(S.set.rate??''),{im:'decimal',hint:S.set.rate?'':'Set a default under Rates'})+fld('Worker','worker',ed?E.worker:(S.set.worker||''))+`<label>Linked photo<select name="photoId">${phOpts(E.photoId)}</select></label>`+`<label>Work performed <span class="hint">adjuster wording helps: "Remove sheet vinyl, scrape adhesive"</span><textarea name="work" rows="2">${esc(E.work)}</textarea></label>`}
+  else if(kind==='mat'){$('#shT').textContent=(ed?'Edit material':'Log material')+nm;
+    h=fld('Date','date',E.date||td(),{type:'date'})+fld('Item','item',E.item||'',{req:1})+fld('Vendor','vendor',E.vendor||'')+`<div class="ctl" style="margin:0">${fld('Quantity','qty',E.qty??1,{im:'decimal',req:1})}${sel('Unit','munit',['EA','Sheet','Box','Bag','Gal','LF','SF','Roll','Tube'],E.unit||'EA')}</div>`+fld('Price each ($)','price',E.price??E.cost??'',{im:'decimal',req:1})+fld('Original spec material','likeName',E.likeName||'',{hint:'Only for an upgrade: what Farmers specified, e.g. 3/4" particle board'})+fld('Original spec price each ($)','likeEach',E.likeEach??E.like??'',{im:'decimal',hint:'What the original spec costs each. Leave blank if this isn\'t an upgrade.'})+`<label>Receipt<select name="receiptId" id="shRc">${rcOpts(E.receiptId)}</select></label>${assets?'<label class="b">Upload a new receipt<input type="file" accept="image/*,application/pdf" id="shUpR"></label>':''}<label>Linked photo<select name="photoId">${phOpts(E.photoId)}</select></label>`}
+  else if(kind==='note'){$('#shT').textContent=ed?'Edit job note':'Add a job note';h=fld('Date','date',E.date||td(),{type:'date'})+`<label>Note<textarea name="text" rows="4" required>${esc(E.text)}</textarea></label>`}
+  else if(kind==='line'){$('#shT').textContent='Edit line '+(it?lbl(it):'');h=fld('Description','desc',it?it.desc:'',{req:1})+sel('Unit','unit',['EA','HR','SF','LF','SY','CF','DA'],it?it.unit:'EA')}
+  else if(kind==='gen'){$('#shT').textContent='Add a General line';h=fld('Description','desc','',{req:1,hint:'e.g. "Dump fees", "Rental - floor scraper", "Supply run - Home Depot"'})+sel('Unit','unit',['EA','HR','SF','LF','DA'],'EA')+sel('Type','type',TYPES,'Missed item')}
+  else{$('#shT').textContent='Add a missed item';
+    h=fld('Room','room','',{list:'roomList',req:1})+fld('Description','desc','',{req:1,hint:'in adjuster wording, e.g. "Subfloor - R&R plywood"'})+sel('Unit','unit',['SF','LF','EA','HR','SY','CF'],'SF')+sel('Type','type',TYPES,'Missed item')}
+  $('#shB').innerHTML=h;$('#scrim').hidden=false;
+}
+const close=()=>{$('#scrim').hidden=true;sh=null};
+$('#shX').addEventListener('click',close);
+$('#scrim').addEventListener('click',e=>{if(e.target.id==='scrim')close()});
+$('#sheet').addEventListener('submit',async e=>{e.preventDefault();if(!db||!sh)return;const F=Object.fromEntries(new FormData(e.target));let ok=false;
+  if(sh.kind==='time'){const h=num(F.hours);if(!(h>0))return toast('Enter the hours');
+    const d={date:F.date||td(),hours:h,rate:num(F.rate)||0,worker:F.worker||'',work:F.work||'',photoId:F.photoId||''};
+    ok=await safe(()=>sh.eid?db.doc('time/'+sh.eid).update(d):db.collection('time').add({...d,line:sh.id,ts:Date.now()}));
+    if(ok&&F.worker&&F.worker!==S.set.worker)safe(()=>db.doc('settings/main').set({...S.set,worker:F.worker}))}
+  else if(sh.kind==='mat'){const qt=num(F.qty),pr=num(F.price),le=num(F.likeEach);if(!(qt>0))return toast('Enter the quantity');if(pr==null)return toast('Enter the price');
+    const rd=v=>Math.round(v*100)/100;
+    const d={date:F.date||td(),item:F.item||'',vendor:F.vendor||'',qty:qt,unit:F.munit||'EA',price:pr,cost:rd(qt*pr),likeEach:le,like:le==null?null:rd(qt*le),likeName:le==null?'':(F.likeName||'').trim(),receiptId:F.receiptId||'',photoId:F.photoId||''};
+    ok=await safe(()=>sh.eid?db.doc('mats/'+sh.eid).update(d):db.collection('mats').add({...d,line:sh.id,ts:Date.now()}))}
+  else if(sh.kind==='line'){const d=(F.desc||'').trim();if(!d)return toast('Enter a description');ok=await safe(()=>db.doc('items/'+sh.id).update({desc:d,unit:F.unit}))}
+  else if(sh.kind==='gen'){const k=S.items.filter(x=>/^G\d+$/.test(x.id)).reduce((a,x)=>Math.max(a,+x.id.slice(1)),0)+1;const d=(F.desc||'').trim();if(!d)return toast('Enter a description');
+    ok=await safe(()=>db.doc('items/G'+k).set({n:Math.min(k*0.1,45),room:'General',desc:d,unit:F.unit,insQty:null,rcv:0,type:F.type,qty:null,notes:''}));if(ok)open.add('G'+k)}
+  else if(sh.kind==='note'){const t=(F.text||'').trim();if(!t)return toast('Write the note');ok=await safe(()=>sh.eid?db.doc('notes/'+sh.eid).update({date:F.date||td(),text:t}):db.collection('notes').add({date:F.date||td(),text:t,ts:Date.now()}))}
+  else{const n=S.items.filter(x=>/^S\d+$/.test(x.id)).reduce((a,x)=>Math.max(a,+x.id.slice(1)),0)+1;
+    const ex=S.items.find(x=>x.room===F.room);const base=ex?Math.max(...S.items.filter(x=>x.room===F.room).map(x=>x.n||0)):900;
+    ok=await safe(()=>db.doc('items/S'+n).set({n:base+0.01*n,room:F.room.trim(),desc:F.desc.trim(),unit:F.unit,insQty:null,rcv:0,type:F.type,qty:null,notes:''}));if(ok)open.add('S'+n)}
+  if(ok){close();toast('Saved')}
+});
+$('#addItem').addEventListener('click',()=>{if(!db)return toast('Sign in to save');openSheet('item')});
+$('#vSet').addEventListener('change',()=>{if(!db)return;safe(()=>db.doc('settings/main').set({...S.set,rate:num($('#sRate').value),markup:num($('#sMk').value),name:$('#sName').value.trim(),biz:$('#sBiz').value.trim(),ccb:$('#sCcb').value.trim(),phone:$('#sPh').value.trim()}))});
+
+async function upFiles(files,kind,el){let last=null;const n=files.length;
+  for(let i=0;i<n;i++){if(el)el.textContent=`Uploading ${i+1} of ${n}…`;
+    try{const f=files[i],pdf=f.type==='application/pdf'||/\.pdf$/i.test(f.name||'');const b=pdf?f:await shrink(f);
+      const r=await assets.upload(b,pdf?{type:'application/pdf'}:(b.type==='image/jpeg'?{type:'image/jpeg'}:undefined));
+      const ref=kind==='r'?await db.collection('receipts').add({asset:r.id,url:r.url,ctype:r.contentType,date:td(),vendor:'',total:null,ts:Date.now()}):await db.collection('photos').add({line:'',asset:r.id,url:r.url,stage:'During',date:td(),ts:Date.now()});last=ref.id}
+    catch(e){toast('Upload failed: '+(e&&(e.code||e.message)||'error'))}}
+  if(el)el.textContent=kind==='r'?'Uploaded. Fill in the vendor and total, then pick the receipt when you log the material.':'Uploaded. Pick the line each photo belongs to.';return last}
+$('#upR').addEventListener('change',e=>{if(!db||!assets)return toast('Uploads need edit access');const fs=[...e.target.files];e.target.value='';upFiles(fs,'r',$('#upRs'))});
+$('#upP').addEventListener('change',e=>{if(!db||!assets)return toast('Uploads need edit access');const fs=[...e.target.files];e.target.value='';upFiles(fs,'p',$('#upPs'))});
+$('#shB').addEventListener('change',async e=>{if(e.target.id!=='shUpR'||!db||!assets)return;const fs=[...e.target.files];e.target.value='';toast('Uploading receipt…');const id=await upFiles(fs,'r',null);
+  if(id){await new Promise(r=>setTimeout(r,400));const s=$('#shRc');if(s){s.innerHTML=rcOpts(id);if(s.value!==id){s.insertAdjacentHTML('beforeend',`<option value="${esc(id)}" selected>New receipt</option>`)}}toast('Receipt attached')}});
+const FV=$('#vFil');
+FV.addEventListener('change',async e=>{const t=e.target;if(!db)return;
+  if(t.dataset.rf){const k=t.dataset.k;const v=k==='total'?num(t.value):t.value.trim();await safe(()=>db.doc('receipts/'+t.dataset.rf).update({[k]:v}))}
+  else if(t.dataset.pf)await safe(()=>db.doc('photos/'+t.dataset.pf).update({stage:t.value}));
+  else if(t.dataset.pl!==undefined)await safe(()=>db.doc('photos/'+t.dataset.pl).update({line:t.value}))});
+FV.addEventListener('click',async e=>{const b=e.target.closest('button[data-del]');if(!b||!db)return;
+  if(!b.classList.contains('arm')){b.classList.add('arm');b.textContent='Delete?';setTimeout(()=>{b.classList.remove('arm');b.textContent='✕'},3000);return}
+  const path=b.dataset.del,col=path.split('/')[0],x=(col==='receipts'?S.receipts:S.photos).find(y=>col+'/'+y.id===path);
+  if(await safe(()=>db.doc(path).delete())&&x&&assets){try{await assets.delete(x.asset)}catch(_){}}});
+document.addEventListener('click',async e=>{const b=e.target.closest('[data-view]');if(!b)return;e.preventDefault();let id=b.dataset.view;if(id.startsWith('fs:'))id=await getBlob(id.slice(3));if(!id)return toast('Still loading, try again');const pdf=!!b.dataset.pdf,img=$('#lb img'),a=$('#lbA');
+  img.hidden=pdf;a.hidden=!pdf;if(pdf)a.href=id;else img.src=id;$('#lb').hidden=false});
+$('#lbX').addEventListener('click',()=>{$('#lb').hidden=true;$('#lb img').removeAttribute('src')});
+$('#lb').addEventListener('click',e=>{if(e.target.id==='lb'){$('#lb').hidden=true}});
+$('#dlBtn').addEventListener('click',()=>{if(!$('#vRep').hidden)window.print()});
+
+function route(){const h=location.hash.slice(1);const v=h==='report'?'vRep':h==='setup'?'vSet':h==='files'?'vFil':'vLog';
+  for(const id of['vLog','vRep','vSet','vFil'])$('#'+id).hidden=id!==v;
+  $('#tLog').classList.toggle('on',v==='vLog');$('#tRep').classList.toggle('on',v==='vRep');$('#tSet').classList.toggle('on',v==='vSet');$('#tFil').classList.toggle('on',v==='vFil');draw()}
+addEventListener('hashchange',route);route();
+
+function mkDb(){const{F,fs}=FB,P=p=>'users/'+UID+'/claimJobs/'+JOB+'/'+p;
+  const fire=pr=>{pr.catch(e=>toast('Could not save: '+(e&&(e.code||e.message)||'error')))};
+  const wq=s=>({docs:s.docs.map(d=>({id:d.id,data:()=>d.data()})),metadata:{fromCache:s.metadata.fromCache}});
+  return{collection:c=>({onSnapshot:(n,e)=>F.onSnapshot(F.collection(fs,P(c)),s=>n(wq(s)),e),add:async d=>{const r=F.doc(F.collection(fs,P(c)));fire(F.setDoc(r,d));return{id:r.id}}}),
+    doc:p=>({update:async d=>fire(F.updateDoc(F.doc(fs,P(p)),d)),set:async d=>fire(F.setDoc(F.doc(fs,P(p)),d)),delete:async()=>fire(F.deleteDoc(F.doc(fs,P(p)))),
+      onSnapshot:(n,e)=>F.onSnapshot(F.doc(fs,P(p)),s=>n({exists:s.exists(),data:()=>s.data(),metadata:{fromCache:s.metadata.fromCache}}),e)})}}
+const toData=b=>new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result);f.onerror=()=>r('');f.readAsDataURL(b)});
+async function fitImage(b){let bmp;try{bmp=await createImageBitmap(b)}catch(_){return''}
+  for(const[mx,q]of[[1600,.72],[1400,.66],[1200,.6],[1000,.55],[800,.5]]){const k=Math.min(1,mx/Math.max(bmp.width,bmp.height)),c=document.createElement('canvas');c.width=Math.round(bmp.width*k);c.height=Math.round(bmp.height*k);c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);const d=c.toDataURL('image/jpeg',q);if(d.length<900000)return d}return''}
+function mkAssets(){const{F,fs}=FB;return{
+  upload:async(b,o)=>{const pdf=(o&&o.type==='application/pdf')||b.type==='application/pdf',ct=pdf?'application/pdf':'image/jpeg';
+    const d=pdf?await toData(b):await fitImage(b);
+    if(!d)throw{code:'couldn\'t read that file'};if(d.length>950000)throw{code:'that PDF is too large, take a photo of the receipt instead'};
+    const ref=F.doc(F.collection(fs,'users/'+UID+'/claimJobs/'+JOB+'/blobs'));
+    F.setDoc(ref,{data:d,ct}).catch(e=>toast('Could not save file: '+(e.code||e.message)));
+    try{BL[ref.id]=URL.createObjectURL(await (await fetch(d)).blob())}catch(_){}
+    return{id:ref.id,url:'fs:'+ref.id,contentType:ct}},
+  delete:async id=>F.deleteDoc(F.doc(fs,'users/'+UID+'/claimJobs/'+JOB+'/blobs/'+id))}}
+function header(){$('#jobName').textContent=JD.name||'Claim tracker';$('#jobSub').textContent=[JD.carrier&&JD.claim?JD.carrier+' claim '+JD.claim:'',JD.city||''].filter(Boolean).join(' · ');document.title=(JD.name||'Claim')+' · Claim tracker';
+  $('#jobSel').innerHTML=JOBS.map(j=>`<option value="${esc(j.id)}"${j.id===JOB?' selected':''}>${esc(j.name||j.id)}</option>`).join('')}
+function openJob(id){subs.forEach(u=>{try{u()}catch(_){}});subs=[];JOB=id;try{localStorage.setItem('claimJob',id)}catch(_){}
+  Object.assign(S,{items:[],time:[],mats:[],photos:[],notes:[],receipts:[],set:{}});open.clear();JD=JOBS.find(j=>j.id===id)||{};header();
+  db=mkDb();assets=mkAssets();status('Loading the job…');
+  const tm=setTimeout(()=>status('Still reaching the saved job… check your connection.'),10000);
+  const done=new Set();const mark=k=>{done.add(k);if(done.size>=7){clearTimeout(tm);status(S.items.length?'':'No line items found for this job.')}};
+  const err=e=>{clearTimeout(tm);status('Couldn\'t load the job ('+(e&&e.code||'error')+'). Reload to try again.')};
+  const list=(c,k)=>subs.push(db.collection(c).onSnapshot(s=>{S[k]=s.docs.map(d=>({...d.data(),id:d.id}));mark(k);draw()},err));
+  list('items','items');list('time','time');list('mats','mats');list('photos','photos');list('notes','notes');list('receipts','receipts');
+  subs.push(db.doc('settings/main').onSnapshot(s=>{S.set=s.exists?{...s.data()}:{};mark('set');draw()},err));
+  draw()}
+function startJobs(){const{F,fs}=FB;if(jobsUnsub)jobsUnsub();
+  jobsUnsub=F.onSnapshot(F.collection(fs,'users',UID,'claimJobs'),s=>{JOBS=s.docs.map(d=>({...d.data(),id:d.id})).sort((a,b)=>(b.created||0)-(a.created||0));
+    if(!JOBS.length){if(s.metadata.fromCache)return;$('#noJob').hidden=false;status('');header();return}
+    $('#noJob').hidden=true;let last=null;try{last=localStorage.getItem('claimJob')}catch(_){}
+    const pick=JOBS.some(j=>j.id===JOB)?JOB:JOBS.some(j=>j.id===last)?last:JOBS[0].id;
+    if(pick!==JOB)openJob(pick);else{JD=JOBS.find(j=>j.id===JOB)||{};header();draw()}},
+  e=>status('Couldn\'t load your jobs ('+(e&&e.code||'error')+'). Check your connection and reload.'))}
+async function importJob(file){if(!FB)return;const{F,fs}=FB;let J;try{J=JSON.parse(await file.text())}catch(_){return toast('That isn\'t a job file')}
+  if(!J||!J.job||!Array.isArray(J.items))return toast('That isn\'t a job file');
+  const{id:jid,...jd}=J.job,id=jid||('job-'+Date.now());if(JOBS.some(j=>j.id===id))return toast('That job is already here');
+  const b=F.writeBatch(fs),base='users/'+UID+'/claimJobs/'+id;b.set(F.doc(fs,base),{...jd,created:Date.now()});
+  for(const c of['items','time','mats','notes','photos','receipts'])for(const x of(J[c]||[])){const{id:xid,...d}=x;b.set(F.doc(fs,base+'/'+c+'/'+xid),d)}
+  if(J.settings)b.set(F.doc(fs,base+'/settings/main'),J.settings);
+  toast('Importing…');try{localStorage.setItem('claimJob',id)}catch(_){}
+  try{await b.commit();toast('Job imported')}catch(e){toast('Import failed: '+(e&&(e.code||e.message)))}}
+$('#jobImp0').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)importJob(f)});
+$('#jobImp').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)importJob(f)});
+$('#jobSel').addEventListener('change',e=>{e.stopPropagation();openJob(e.target.value)});
+(async()=>{
+  const B='https://www.gstatic.com/firebasejs/10.12.4/';let A,F,AU;
+  try{[A,F,AU]=await Promise.all(['firebase-app','firebase-firestore','firebase-auth'].map(n=>import(B+n+'.js')))}catch(e){status('Couldn\'t load. Check your connection and reload.');return}
+  const cfg=window.FIREBASE_CONFIG;if(!cfg||!cfg.apiKey||/PASTE/.test(cfg.apiKey)){status('Add your Firebase settings to firebase-config.js, then reload.');return}
+  const app=A.initializeApp(cfg,'claim-tracker');let fs;
+  try{fs=F.initializeFirestore(app,{localCache:F.persistentLocalCache({tabManager:F.persistentMultipleTabManager()})})}catch(_){fs=F.getFirestore(app)}
+  const auth=AU.getAuth(app);FB={F,AU,fs,auth};
+  $('#lf').addEventListener('submit',async e=>{e.preventDefault();const f=new FormData(e.target);$('#lerr').textContent='Signing in…';
+    try{await AU.signInWithEmailAndPassword(auth,String(f.get('email')).trim(),String(f.get('pw')));$('#lerr').textContent=''}catch(x){$('#lerr').textContent='Sign-in failed: '+(x.code||x.message)}});
+  $('#signOut').addEventListener('click',()=>{subs.forEach(u=>u());subs=[];if(jobsUnsub)jobsUnsub();jobsUnsub=null;JOB=null;AU.signOut(auth)});
+  AU.getRedirectResult(auth).catch(()=>{});
+  AU.onAuthStateChanged(auth,u=>{UID=u?u.uid:null;if(!u){$('#login').hidden=false;status('');return}$('#login').hidden=true;startJobs()});
+})();
+
+}
+</script>
+</body></html>
